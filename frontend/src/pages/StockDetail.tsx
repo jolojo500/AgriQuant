@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  Area, AreaChart, Bar, BarChart, CartesianGrid, Rectangle, ReferenceLine,
-  ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, Rectangle,
+  ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { api } from '../api/client'
 import StatTile from '../components/StatTile'
@@ -82,6 +82,7 @@ export default function StockDetail() {
   const [name, setName] = useState('')
   const [notFound, setNotFound] = useState(false)
   const [range, setRange] = useState<RangeKey>('3Y')
+  const [view, setView] = useState<'bars' | 'lines'>('bars')
 
   useEffect(() => {
     setPrices(null); setPreds(null); setNotFound(false)
@@ -102,8 +103,23 @@ export default function StockDetail() {
     return prices.filter(p => p.date >= c)
   }, [prices, range])
 
+  // Quarter "ghost bands": contiguous date runs per quarter; odd quarters get a faint wash
+  const quarterBands = useMemo(() => {
+    if (!visiblePrices.length) return []
+    const qOf = (d: string) => Math.floor((+d.slice(5, 7) - 1) / 3)
+    const bands: { x1: string; x2: string; q: number }[] = []
+    let start = 0
+    for (let i = 1; i <= visiblePrices.length; i++) {
+      if (i === visiblePrices.length || qOf(visiblePrices[i].date) !== qOf(visiblePrices[start].date)) {
+        bands.push({ x1: visiblePrices[start].date, x2: visiblePrices[i - 1].date, q: qOf(visiblePrices[start].date) })
+        start = i
+      }
+    }
+    return bands
+  }, [visiblePrices])
+
   // Track record rows + local stats — computed once from the predictions list
-  const { rows, acc, hits, closedN, mae, current } = useMemo(() => {
+  const { rows, acc, hits, closedN, rmse, current } = useMemo(() => {
     const list = [...(preds ?? [])].sort((a, b) => a.quarter.localeCompare(b.quarter))
     const rows = list.map(p => ({
       quarter: p.quarter,
@@ -115,11 +131,11 @@ export default function StockDetail() {
     const closed = rows.filter(r => !r.pending)
     const hits = closed.filter(r => r.hit).length
     const acc = closed.length ? hits / closed.length : null
-    const mae = closed.length
-      ? closed.reduce((s, r) => s + Math.abs(r.predicted - (r.actual as number)), 0) / closed.length
+    const rmse = closed.length
+      ? Math.sqrt(closed.reduce((s, r) => s + (r.predicted - (r.actual as number)) ** 2, 0) / closed.length)
       : null
     const current = [...rows].reverse().find(r => r.pending) ?? null
-    return { rows, acc, hits, closedN: closed.length, mae, current }
+    return { rows, acc, hits, closedN: closed.length, rmse, current }
   }, [preds])
 
   const loading = prices === null && !notFound
@@ -180,9 +196,9 @@ export default function StockDetail() {
               <button
                 key={r.key}
                 onClick={() => setRange(r.key)}
-                className={`font-mono text-[0.65rem] px-2.5 py-1 rounded border cursor-pointer transition-colors duration-150 ${
+                className={`font-mono text-[0.65rem] px-2.5 py-1 rounded border bg-transparent cursor-pointer transition-colors duration-150 ${
                   range === r.key
-                    ? 'text-ink border-accent/60'
+                    ? 'text-accent border-accent/60'
                     : 'text-ink-faint border-line hover:text-ink-muted'
                 }`}
               >
@@ -205,6 +221,10 @@ export default function StockDetail() {
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="var(--color-line)" vertical={false} />
+                {quarterBands.filter(b => b.q % 2 === 1).map(b => (
+                  <ReferenceArea key={b.x1} x1={b.x1} x2={b.x2}
+                    fill="var(--color-ink)" fillOpacity={0.03} strokeOpacity={0} />
+                ))}
                 <XAxis
                   dataKey="date" tick={AXIS_TICK} tickLine={false}
                   axisLine={{ stroke: 'var(--color-line)' }}
@@ -235,14 +255,29 @@ export default function StockDetail() {
             Predicted vs actual, by quarter
             <InfoTip text="Every bar pair is a genuine out-of-sample walk-forward prediction — the model only ever saw quarters before the one it predicted. The faded bar is the still-open quarter." />
           </p>
-          {/* legend — 2 series, so it's mandatory */}
-          <div className="flex gap-4 font-mono text-[0.65rem] text-ink-muted">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-cyan inline-block" /> Predicted
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-ink inline-block" /> Actual
-            </span>
+          <div className="flex items-center gap-4">
+            {/* legend — 2 series, so it's mandatory */}
+            <div className="flex gap-4 font-mono text-[0.65rem] text-ink-muted">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-cyan inline-block" /> Predicted
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-ink inline-block" /> Actual
+              </span>
+            </div>
+            <div className="flex gap-1">
+              {(['bars', 'lines'] as const).map(v => (
+                <button
+                  key={v}
+                  onClick={() => setView(v)}
+                  className={`font-mono text-[0.65rem] px-2.5 py-1 rounded border bg-transparent cursor-pointer transition-colors duration-150 ${
+                    view === v ? 'text-accent border-accent/60' : 'text-ink-faint border-line hover:text-ink-muted'
+                  }`}
+                >
+                  {v === 'bars' ? 'Bars' : 'Lines'}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -255,17 +290,36 @@ export default function StockDetail() {
             </p>
           ) : (
             <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barGap={2}>
-                <CartesianGrid stroke="var(--color-line)" vertical={false} />
-                <XAxis dataKey="quarter" tick={AXIS_TICK} tickLine={false}
-                  axisLine={{ stroke: 'var(--color-line)' }} />
-                <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={48}
-                  tickFormatter={(v: number) => `${v}%`} />
-                <ReferenceLine y={0} stroke="var(--color-line-strong)" />
-                <Tooltip content={<QuarterTip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
-                <Bar dataKey="predicted" fill="var(--color-cyan)" maxBarSize={24} shape={predShape} />
-                <Bar dataKey="actual" fill="var(--color-ink)" maxBarSize={24} shape={actShape} />
-              </BarChart>
+              {view === 'bars' ? (
+                <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barGap={2}>
+                  <CartesianGrid stroke="var(--color-line)" vertical={false} />
+                  <XAxis dataKey="quarter" tick={AXIS_TICK} tickLine={false}
+                    axisLine={{ stroke: 'var(--color-line)' }} />
+                  <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={48}
+                    tickFormatter={(v: number) => `${v}%`} />
+                  <ReferenceLine y={0} stroke="var(--color-line-strong)" />
+                  <Tooltip content={<QuarterTip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
+                  <Bar dataKey="predicted" fill="var(--color-cyan)" maxBarSize={24} shape={predShape} isAnimationActive={false} />
+                  <Bar dataKey="actual" fill="var(--color-ink)" maxBarSize={24} shape={actShape} isAnimationActive={false} />
+                </BarChart>
+              ) : (
+                <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                  <CartesianGrid stroke="var(--color-line)" vertical={false} />
+                  <XAxis dataKey="quarter" tick={AXIS_TICK} tickLine={false}
+                    axisLine={{ stroke: 'var(--color-line)' }} />
+                  <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={48}
+                    tickFormatter={(v: number) => `${v}%`} />
+                  <ReferenceLine y={0} stroke="var(--color-line-strong)" />
+                  <Tooltip content={<QuarterTip />} cursor={{ stroke: 'var(--color-line-strong)' }} />
+                  {/* markers ≥8px with a surface ring so dots stay legible where lines cross */}
+                  <Line type="monotone" dataKey="predicted" stroke="var(--color-cyan)" strokeWidth={2}
+                    dot={{ r: 4, fill: 'var(--color-cyan)', stroke: 'var(--color-surface)', strokeWidth: 2 }}
+                    isAnimationActive={false} />
+                  <Line type="monotone" dataKey="actual" stroke="var(--color-ink)" strokeWidth={2}
+                    dot={{ r: 4, fill: 'var(--color-ink)', stroke: 'var(--color-surface)', strokeWidth: 2 }}
+                    isAnimationActive={false} />
+                </LineChart>
+              )}
             </ResponsiveContainer>
           )}
         </div>
@@ -281,10 +335,10 @@ export default function StockDetail() {
             tip="Did the model at least call up vs down correctly? 50% ≈ coin flip. Small sample — one quarter swings this a lot."
           />
           <StatTile
-            label="Avg magnitude error"
-            value={mae != null ? `${mae.toFixed(1)} pp` : '—'}
-            sub="mean |predicted − actual|"
-            tip="How far off the prediction was on average, in percentage points — the per-stock cousin of the RMSE the model is trained to minimize."
+            label="RMSE (this stock)"
+            value={rmse != null ? `${rmse.toFixed(1)} pp` : '—'}
+            sub="root-mean-square error"
+            tip="Same metric the training bake-off minimizes (~19.7pp pooled across all stocks). 'pp' = percentage points: predicting +5% when the actual was +2% is a 3-point miss. Squaring makes big misses count extra."
           />
           <StatTile
             label="Current forecast"

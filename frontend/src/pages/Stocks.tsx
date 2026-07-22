@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
+
+// Rows as real links (right-click / middle-click / new-tab all work) that framer can still animate
+const MotionRow = motion.create(Link)
 import { api } from '../api/client'
 import StatTile from '../components/StatTile'
 import type { RankingRecord, ReliabilityRecord } from '../types'
@@ -44,7 +47,6 @@ function accClasses(acc: number | null): { fill: string; track: string; text: st
 }
 
 export default function Stocks() {
-  const navigate = useNavigate()
   const [rankings, setRankings] = useState<RankingRecord[] | null>(null)
   const [reliability, setReliability] = useState<ReliabilityRecord[] | null>(null)
   const [names, setNames] = useState<Record<string, string>>({})
@@ -95,7 +97,8 @@ export default function Stocks() {
     [rows],
   )
 
-  const quarter = rows[0]?.quarter ?? '—'
+  // Highest quarter present — rows from older quarters get tagged individually
+  const quarter = rows.length ? [...rows.map(r => r.quarter)].sort().at(-1)! : '—'
   const topPick = rows.length
     ? rows.reduce((a, b) => (b.predicted_return > a.predicted_return ? b : a))
     : null
@@ -201,14 +204,14 @@ export default function Stocks() {
               const acc = accClasses(r.direction_accuracy)
               const pos = r.predicted_return >= 0
               return (
-                <motion.div
+                <MotionRow
                   key={r.ticker}
+                  to={`/stocks/${r.ticker}`}
                   layout
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.25, delay: i * 0.03 }}
-                  onClick={() => navigate(`/stocks/${r.ticker}`)}
-                  className="grid grid-cols-[2.5rem_1.4fr_1.3fr_1.2fr_0.7fr] gap-4 items-center px-6 py-4 border-b border-line cursor-pointer transition-colors duration-150 hover:bg-surface"
+                  className="grid grid-cols-[2.5rem_1.4fr_1.3fr_1.2fr_0.7fr] gap-4 items-center px-6 py-4 border-b border-line cursor-pointer no-underline transition-colors duration-150 hover:bg-surface"
                 >
                   <span className="font-mono text-[0.75rem] text-ink-faint tabular-nums">
                     {String(i + 1).padStart(2, '0')}
@@ -216,6 +219,9 @@ export default function Stocks() {
 
                   <div className="min-w-0">
                     <span className="font-mono text-[0.9rem] text-ink">{r.ticker}</span>
+                    {r.quarter !== quarter && (
+                      <span className="font-mono text-[0.6rem] text-ink-faint ml-2">{r.quarter}</span>
+                    )}
                     {r.name && (
                       <p className="font-display text-[0.7rem] text-ink-muted m-0 truncate">{r.name}</p>
                     )}
@@ -252,7 +258,7 @@ export default function Stocks() {
                   </div>
 
                   <span className="font-mono text-[0.7rem] text-ink-faint truncate">{r.model_version}</span>
-                </motion.div>
+                </MotionRow>
               )
             })}
       </div>

@@ -1,7 +1,9 @@
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LinearRegression
+from sklearn.linear_model import LinearRegression, Lasso
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_squared_error
 from xgboost import XGBRegressor
@@ -131,11 +133,14 @@ def print_feature_importance(model, X: pd.DataFrame, model_name: str) -> dict:
     """
     print(f"\nTop 15 features ({model_name}):")
 
+    if hasattr(model, "named_steps"):
+        # Pipeline (scaler + Lasso) — unwrap to the final estimator for its coefficients
+        model = list(model.named_steps.values())[-1]
     if hasattr(model, "feature_importances_"):
         # Random Forest and XGBoost
         importances = model.feature_importances_
     elif hasattr(model, "coef_"):
-        # OLS, coefficients instead of importances
+        # OLS/Lasso, coefficients instead of importances
         importances = np.abs(model.coef_)
     else:
         print("  Model does not expose feature importances.")
@@ -171,9 +176,10 @@ def run_training() -> None: # this is basically __main__ fro external use
     # Define the 3 candidates
     models = {
         "OLS":           LinearRegression(),
-        "Random Forest": RandomForestRegressor(n_estimators=100, random_state=42), # 100 trees more = stability but slower, random state is just a random seed with 42 being convention
-        "XGBoost":       XGBRegressor(n_estimators=100, random_state=42, verbosity=0), # 100 boosted trees etc, no terminal logs
-        "LightGBM":      LGBMRegressor(n_estimators=100, random_state=42, verbose=-1), #saw it from linkedin post looked sick
+        "Lasso":         make_pipeline(StandardScaler(), Lasso(alpha=3, max_iter=20000, random_state=42)), # regularized linear, alpha from 2026-07 scan: best score among alphas that keep a real model (~6 active features of 233). Heavier shrinkage degenerates into predicting the mean. Scaling required for the penalty to be fair
+        "Random Forest": RandomForestRegressor(n_estimators=300, max_depth=3, min_samples_leaf=1, max_features=0.3, n_jobs=-1, random_state=42), # 2026-07 study config: shallow+wide, was n=100 defaults. All candidates now field their study-tuned form so the bake-off is symmetric
+        "XGBoost":       XGBRegressor(n_estimators=200, max_depth=2, learning_rate=0.03, subsample=0.8, colsample_bytree=0.5, reg_lambda=1.0, random_state=42, verbosity=0), # shallow+slow config from the 2026-07 tuning study: beat the old default in 8/9 held-out quarters (old: n=100 defaults)
+        "LightGBM":      LGBMRegressor(num_leaves=7, learning_rate=0.03, n_estimators=200, min_child_samples=20, subsample=0.8, colsample_bytree=0.5, random_state=42, verbose=-1), # 2026-07 study config, was n=100 defaults (saw it from linkedin post looked sick)
     }
 
     # Walk-forward validation for each model
@@ -213,6 +219,7 @@ def run_training() -> None: # this is basically __main__ fro external use
         rmse_rf             = results["Random Forest"][0],
         rmse_xgb            = results["XGBoost"][0],
         rmse_lgbm           = results["LightGBM"][0],
+        rmse_lasso          = results["Lasso"][0],
         best_rmse           = best_rmse,
         n_features          = X.shape[1],
         n_rows              = X.shape[0],
@@ -246,9 +253,10 @@ if __name__ == "__main__":
     # Define the 3 candidates
     models = {
         "OLS":           LinearRegression(),
-        "Random Forest": RandomForestRegressor(n_estimators=100, random_state=42), # 100 trees more = stability but slower, random state is just a random seed with 42 being convention
-        "XGBoost":       XGBRegressor(n_estimators=100, random_state=42, verbosity=0), # 100 boosted trees etc, no terminal logs
-        "LightGBM":      LGBMRegressor(n_estimators=100, random_state=42, verbose=-1), #saw it from linkedin post looked sick
+        "Lasso":         make_pipeline(StandardScaler(), Lasso(alpha=3, max_iter=20000, random_state=42)), # regularized linear, alpha from 2026-07 scan: best score among alphas that keep a real model (~6 active features of 233). Heavier shrinkage degenerates into predicting the mean. Scaling required for the penalty to be fair
+        "Random Forest": RandomForestRegressor(n_estimators=300, max_depth=3, min_samples_leaf=1, max_features=0.3, n_jobs=-1, random_state=42), # 2026-07 study config: shallow+wide, was n=100 defaults. All candidates now field their study-tuned form so the bake-off is symmetric
+        "XGBoost":       XGBRegressor(n_estimators=200, max_depth=2, learning_rate=0.03, subsample=0.8, colsample_bytree=0.5, reg_lambda=1.0, random_state=42, verbosity=0), # shallow+slow config from the 2026-07 tuning study: beat the old default in 8/9 held-out quarters (old: n=100 defaults)
+        "LightGBM":      LGBMRegressor(num_leaves=7, learning_rate=0.03, n_estimators=200, min_child_samples=20, subsample=0.8, colsample_bytree=0.5, random_state=42, verbose=-1), # 2026-07 study config, was n=100 defaults (saw it from linkedin post looked sick)
     }
 
     # Walk-forward validation for each model
@@ -286,6 +294,7 @@ if __name__ == "__main__":
         rmse_rf             = results["Random Forest"][0],
         rmse_xgb            = results["XGBoost"][0],
         rmse_lgbm           = results["LightGBM"][0],
+        rmse_lasso          = results["Lasso"][0],
         best_rmse           = best_rmse,
         n_features          = X.shape[1],
         n_rows              = X.shape[0],

@@ -72,6 +72,7 @@ class TrainingRun(BaseModel):
     id:                 int
     best_model:         str
     rmse_ols:           float
+    rmse_lasso:         float | None = None  # added 2026Q3, older runs have null
     rmse_rf:            float
     rmse_xgb:           float
     rmse_lgbm:      float | None = None
@@ -88,6 +89,7 @@ class TrainingRunSummary(BaseModel):
     id:             int
     best_model:     str
     rmse_ols:       float
+    rmse_lasso:     float | None = None
     rmse_rf:        float
     rmse_xgb:       float
     rmse_lgbm:      float | None = None

@@ -93,6 +93,7 @@ def save_training_run(
     rmse_rf:           float,
     rmse_xgb:          float,
     rmse_lgbm:         float,
+    rmse_lasso:        float,
     best_rmse:         float,
     n_features:        int,
     n_rows:            int,
@@ -108,6 +109,7 @@ def save_training_run(
         "rmse_rf":             round(rmse_rf,   4),
         "rmse_xgb":            round(rmse_xgb,  4),
         "rmse_lgbm":           round(rmse_lgbm, 4),
+        "rmse_lasso":          round(rmse_lasso, 4),
         "best_rmse":           round(best_rmse, 4),
         "n_features":          n_features,
         "n_rows":              n_rows,
@@ -137,7 +139,7 @@ def read_training_history() -> list[dict]:
     #)
     #return response.data
     columns = (
-        "id, best_model, rmse_ols, rmse_rf, rmse_xgb, best_rmse, "
+        "id, best_model, rmse_ols, rmse_lasso, rmse_rf, rmse_xgb, rmse_lgbm, best_rmse, "
         "baseline_rmse, n_features, n_rows, start_year, train_quarters, created_at"
     )
     return _paginated_select("ml_training_runs", order_col="created_at", columns=columns)

@@ -76,8 +76,10 @@ export interface TrainingRun {
   id:               number
   best_model:       string
   rmse_ols:         number
+  rmse_lasso?:      number | null  // added 2026Q3, older runs have null
   rmse_rf:          number
   rmse_xgb:         number
+  rmse_lgbm?:       number | null
   best_rmse:        number
   baseline_rmse:    number
   n_features:       number

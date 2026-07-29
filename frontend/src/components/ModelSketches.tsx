@@ -40,7 +40,7 @@ export function LassoSketch() {
             width="2.5"
             height={alive ? 72 : 8}
             fill={alive ? CANDIDATE_COLORS.lasso : 'var(--color-ink-faint)'}
-            opacity={alive ? 1 : 0.6}
+            opacity={alive ? 1 : 0.85}
           />
         )
       })}

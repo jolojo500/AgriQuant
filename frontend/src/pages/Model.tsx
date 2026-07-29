@@ -64,7 +64,7 @@ const CANDIDATES: {
     title: 'Random Forest',
     family: 'bagged trees',
     rmseKey: 'rmse_rf',
-    config: '300 trees · depth 3 · ⅓ of features per split',
+    config: '300 trees · depth 3 · 1/3 of features per split',
     winsWhen: 'messy tabular data, small samples, non-linear effects',
     caption: 'Many shallow trees, each seeing part of the data, averaged.',
     Sketch: RFSketch,
@@ -222,6 +222,7 @@ export default function Model() {
   const [latest, setLatest] = useState<TrainingRun | null>(null)
   const [history, setHistory] = useState<HistoryRun[] | null>(null)
   const [accuracy, setAccuracy] = useState<ModelAccuracyResponse | null>(null)
+  const [tickerCount, setTickerCount] = useState<number | null>(null)
   const [offline, setOffline] = useState(false)
   const [tab, setTab] = useState<TabKey>('candidates')
 
@@ -235,6 +236,9 @@ export default function Model() {
     api.getModelAccuracy()
       .then(setAccuracy)
       .catch(() => setAccuracy(null))
+    api.getTickers()
+      .then(d => setTickerCount(d.tickers.length))
+      .catch(() => {}) // falls back to counting ticker_ one-hots below
   }, [])
 
   /* ---- derived data (hooks must run before any early return) ---- */
@@ -291,6 +295,10 @@ export default function Model() {
     const i = bake.findIndex(b => b.key === key)
     return i === -1 ? null : i + 1
   }
+
+  // Universe size, never hardcoded: /tickers first, else count ticker_ one-hots
+  const nTickers = tickerCount ?? anatomy?.groups.ticker.n ?? null
+  const quartersEach = nTickers && latest ? Math.round(latest.n_rows / nTickers) : null
 
   /* ---- loading skeleton ---- */
   if (!latest || !history) {
@@ -356,12 +364,12 @@ export default function Model() {
         <StatTile
           label="Dataset"
           value={`${latest.n_rows} rows`}
-          sub={`${anatomy?.groups.ticker.n || 15} tickers · since ${latest.start_year}`}
+          sub={nTickers != null ? `${nTickers} tickers · since ${latest.start_year}` : `since ${latest.start_year}`}
         />
         <StatTile
-          label="Retrains"
-          value="quarterly"
-          sub={`last ${latest.created_at.slice(0, 10)} · next ${nextQuarterStart()}`}
+          label="Next retrain"
+          value={nextQuarterStart()}
+          sub={`quarterly · last ${latest.created_at.slice(0, 10)}`}
         />
       </section>
 
@@ -505,6 +513,32 @@ export default function Model() {
             importance chart admits, the market part does the heavy lifting.
           </p>
 
+          <div className="grid md:grid-cols-2 gap-5">
+            <div className="border border-line rounded-lg bg-surface/40 p-6">
+              <h3 className="font-display font-semibold text-[0.95rem] text-ink mt-0 mb-3">Lag features — giving the model a memory</h3>
+              <p className="font-display text-[0.82rem] text-ink-muted leading-relaxed m-0">
+                A lag feature is yesterday's value served as today's input — the simplest way to give
+                a memoryless model a sense of time. Each lag here encodes a small hypothesis about how
+                effects travel: last quarter's rainfall matters because soil moisture and drought
+                damage carry over — hydric stress doesn't reset on the first of January. Last
+                quarter's return matters because momentum is among the most documented effects in
+                markets. And yields lag a full year, because harvests compare to last year's harvest,
+                not to last quarter's planting season.
+              </p>
+            </div>
+            <div className="border border-line rounded-lg bg-surface/40 p-6">
+              <h3 className="font-display font-semibold text-[0.95rem] text-ink mt-0 mb-3">One model, {nTickers ?? 'all'} stocks</h3>
+              <p className="font-display text-[0.82rem] text-ink-muted leading-relaxed m-0">
+                Rather than training {nTickers ?? 'several'} fragile models{quartersEach != null ? ` on ~${quartersEach} quarters each` : ''}, the
+                system trains one model on all {latest.n_rows} rows and adds one 0/1 identity column
+                per stock — ticker_VITL, ticker_CALM, and so on — so it can tell stocks apart. The
+                shared model learns weather-to-market relationships from everyone's history at once,
+                while the identity columns let the trees carve out per-stock behavior where a stock
+                genuinely moves differently. Small datasets force this trade, and it's a good one.
+              </p>
+            </div>
+          </div>
+
           {anatomy ? (
             <div>
               <p className="font-mono text-[0.7rem] text-accent tracking-[0.12em] m-0 mb-3">Anatomy of {anatomy.total} features</p>
@@ -567,31 +601,6 @@ export default function Model() {
             </div>
           )}
 
-          <div className="grid md:grid-cols-2 gap-5">
-            <div className="border border-line rounded-lg bg-surface/40 p-6">
-              <h3 className="font-display font-semibold text-[0.95rem] text-ink mt-0 mb-3">Lag features — giving the model a memory</h3>
-              <p className="font-display text-[0.82rem] text-ink-muted leading-relaxed m-0">
-                A lag feature is yesterday's value served as today's input — the simplest way to give
-                a memoryless model a sense of time. Each lag here encodes a small hypothesis about how
-                effects travel: last quarter's rainfall matters because soil moisture and drought
-                damage carry over — hydric stress doesn't reset on the first of January. Last
-                quarter's return matters because momentum is among the most documented effects in
-                markets. And yields lag a full year, because harvests compare to last year's harvest,
-                not to last quarter's planting season.
-              </p>
-            </div>
-            <div className="border border-line rounded-lg bg-surface/40 p-6">
-              <h3 className="font-display font-semibold text-[0.95rem] text-ink mt-0 mb-3">One model, fifteen stocks</h3>
-              <p className="font-display text-[0.82rem] text-ink-muted leading-relaxed m-0">
-                Rather than training fifteen fragile models on ~20 quarters each, the system trains
-                one model on all ~320 rows and adds fifteen 0/1 columns — ticker_VITL, ticker_CALM,
-                and so on — so it can tell stocks apart. The shared model learns weather-to-market
-                relationships from everyone's history at once, while the identity columns let the
-                trees carve out per-stock behavior where a stock genuinely moves differently. Small
-                datasets force this trade, and it's a good one.
-              </p>
-            </div>
-          </div>
         </section>
       )}
 

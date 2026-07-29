@@ -81,7 +81,7 @@ export interface TrainingRun {
   rmse_xgb:         number
   rmse_lgbm?:       number | null
   best_rmse:        number
-  baseline_rmse:    number
+  baseline_rmse:    number | null
   n_features:       number
   n_rows:           number
   start_year:       number

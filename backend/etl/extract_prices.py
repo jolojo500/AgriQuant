@@ -1,3 +1,4 @@
+import time
 import yfinance as yf
 from pydantic import BaseModel
 from datetime import date, timedelta
@@ -26,7 +27,7 @@ class PriceResponse(BaseModel):
     records: list[PriceRecord]
 
 
-def fetch_prices(ticker: str, start: str = f"{START_YEAR}-01-01", end: str | None = None) -> PriceResponse:
+def fetch_prices(ticker: str, start: str = f"{START_YEAR}-01-01", end: str | None = None, name: str | None = None) -> PriceResponse:
     end = end or str(date.today() + timedelta(days=1))
     raw = yf.download(
         ticker,
@@ -34,14 +35,16 @@ def fetch_prices(ticker: str, start: str = f"{START_YEAR}-01-01", end: str | Non
         end=end,
         auto_adjust=True, #auto split
         progress=False,   #progress bar
-        multi_level_index=False,  #dont need the complicated stuff  
+        multi_level_index=False,  #dont need the complicated stuff
     )
 
     if raw.empty:
         raise ValueError(f"No data returned for: {ticker}")
 
-    
-    name = yf.Ticker(ticker).info.get("longName", ticker)
+    if name is None:
+        # .info is one of Yahoo's most rate-limited calls,  pipelines pass the
+        # universe name instead, this fallback is for standalone use only
+        name = yf.Ticker(ticker).info.get("longName", ticker)
 
     records = [
         PriceRecord(
@@ -54,6 +57,16 @@ def fetch_prices(ticker: str, start: str = f"{START_YEAR}-01-01", end: str | Non
 
     return PriceResponse(ticker=ticker, name=name, records=records)
 
+def fetch_prices_retry(ticker: str, name: str | None = None, wait: int = 30) -> PriceResponse:
+    """One retry after a pause, Yahoo rate limits are often transient."""
+    try:
+        return fetch_prices(ticker, name=name)
+    except Exception:
+        print(f"           retrying {ticker} in {wait}s...")
+        time.sleep(wait)
+        return fetch_prices(ticker, name=name)
+
+
 def fetch_all_prices() -> list[PriceResponse]:
     """Fetch prices the universe"""
     universe = load_halal_universe()
@@ -65,11 +78,12 @@ def fetch_all_prices() -> list[PriceResponse]:
         print(f"  Fetching {ticker:6} ({name})...")
 
         try:
-            result = fetch_prices(ticker)
+            result = fetch_prices_retry(ticker, name=name)
             results.append(result)
             print(f"           {len(result.records)} days of trading")
         except Exception as e:
             print(f"           Erreur: {e}")
+        time.sleep(2)  #spacing keeps Yahoo's rate limiter happier
 
     return results
 

@@ -16,10 +16,17 @@ supabase: Client = create_client(url, key)
 
 #L bit of the ETL pipeline only writes where it's later used so no fetch from db etc defined here
 
+def _chunked(rows: list, size: int = 1000):
+    """Bounded request bodies: big single upserts spike memory and can time out on 0.1 vCPU."""
+    for i in range(0, len(rows), size):
+        yield rows[i:i + size]
+
+
 def load_raw_prices(prices: list[PriceResponse]) -> None:
     """
     Inserts daily price records for all halal universe tickers.
     Upserts on (ticker, date) so safe to re-run without duplicates.
+    returning="minimal" so PostgREST doesn't echo every row back (memory).
     """
     rows = []
     for price_response in prices:
@@ -31,7 +38,12 @@ def load_raw_prices(prices: list[PriceResponse]) -> None:
                 "volume": record.volume,
             })
 
-    supabase.table("raw_prices").upsert(rows, on_conflict="ticker,date").execute()
+    if not rows:
+        print("  raw_prices : nothing to upsert")  # empty list would 400 on PostgREST's columns= param
+        return
+
+    for chunk in _chunked(rows):
+        supabase.table("raw_prices").upsert(chunk, on_conflict="ticker,date", returning="minimal").execute()
     print(f"  raw_prices : {len(rows)} rows upserted")
 
 
@@ -62,7 +74,12 @@ def load_raw_weather(
             "wind_speed":      n.wind_speed       if n else None,
         })
 
-    supabase.table("raw_weather").upsert(rows, on_conflict="region,date").execute()
+    if not rows:
+        print(f"  raw_weather [{weather.region}] : nothing to upsert")
+        return
+
+    for chunk in _chunked(rows):
+        supabase.table("raw_weather").upsert(chunk, on_conflict="region,date", returning="minimal").execute()
     print(f"  raw_weather [{weather.region}] : {len(rows)} rows upserted")
 
 

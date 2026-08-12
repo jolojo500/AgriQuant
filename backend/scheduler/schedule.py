@@ -67,20 +67,25 @@ def run_daily_pipeline() -> None:
     import time
     from datetime import date, timedelta
     from etl.transform_config import WEATHER_REGIONS, START_YEAR
-    from etl.extract_prices import fetch_all_prices
+    from etl.extract_prices import load_halal_universe, fetch_prices_retry
     from etl.extract_weather import fetch_raw_weather, parse_weather, fetch_raw_nasa, parse_nasa
     from etl.load import load_raw_prices, load_raw_weather
     from db.queries import read_last_weather_date
 
     today = date.today()
     log.info(f"[DAILY] Self-healing fetch — target end date: {today}")
-    # --- Prices: simple full refetch, upsert handles dedup ---
+    # --- Prices: full refetch (auto-adjusted closes drift on splits/dividends,
+    # so incremental would leave stale history), but streamed ONE ticker at a
+    # time: fetch -> upsert -> free. Peak memory is one ticker's history
+    # instead of the whole universe's and one bad ticker can't kill the rest.
     log.info("[DAILY] Prices...")
-    try:
-        all_prices = fetch_all_prices()
-        load_raw_prices(all_prices)
-    except Exception as e:
-        log.error(f"[DAILY] Prices failed: {e}")
+    for stock in load_halal_universe():
+        try:
+            result = fetch_prices_retry(stock["ticker"], name=stock["name"])
+            load_raw_prices([result])
+        except Exception as e:
+            log.error(f"[DAILY] {stock['ticker']} prices failed: {e}")
+        time.sleep(2)
 
     # --- Weather: incremental, rate limit matters here ---
     log.info("[DAILY] Weather...")
@@ -198,6 +203,21 @@ def run_halal_check() -> None:
 
     if added:
         log.info(f"[HALAL] Added (newly compliant): {added}")
+        # A new ticker has no raw_prices yet, the transform would silently
+        # skip it and the retrain below would be wasted (it could only enter
+        # the model at the retrain AFTER the next daily fetch). Fetch its full
+        # history now; if the fetch fails we retrain without it, same as before,
+        # and the daily self-heal picks it up later.
+        from etl.extract_prices import fetch_prices_retry
+        from etl.load import load_raw_prices
+        with open(universe_path) as f:
+            new_names = {s["ticker"]: s["name"] for s in json.load(f)["compliant"]}
+        for ticker in added:
+            try:
+                log.info(f"[HALAL] Fetching price history for {ticker}...")
+                load_raw_prices([fetch_prices_retry(ticker, name=new_names.get(ticker))])
+            except Exception as e:
+                log.error(f"[HALAL] {ticker} price fetch failed: {e}")
 
     log.info("[HALAL] Universe changed — triggering quarterly pipeline...")
     run_quarterly_pipeline()

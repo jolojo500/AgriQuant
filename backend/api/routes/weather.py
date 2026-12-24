@@ -39,12 +39,19 @@ def _build_regions() -> list[WeatherRegion]:
         if not rows:
             continue
 
-        # Aggregate to one number per metric for the overlay
+        # Aggregate to one number per metric for the overlay.
+        # Averages only count the days that have a value: the newest days are
+        # NULL for the NASA columns until NASA publishes them, and counting
+        # those as 0 dragged every average down.
+        def _avg(col: str) -> float:
+            values = [r[col] for r in rows if r[col] is not None]
+            return sum(values) / len(values) if values else 0.0
+
         rainfall   = sum(r["rainfall_mm"]  or 0 for r in rows)
-        temp_max   = sum(r["temp_max"]     or 0 for r in rows) / len(rows)
-        humidity   = sum(r["humidity"]     or 0 for r in rows) / len(rows)
-        solar      = sum(r["solar_radiation"] or 0 for r in rows) / len(rows)
-        wind       = sum(r["wind_speed"]      or 0 for r in rows) / len(rows)
+        temp_max   = _avg("temp_max")
+        humidity   = _avg("humidity")
+        solar      = _avg("solar_radiation")
+        wind       = _avg("wind_speed")
         # Same thresholds as transform_config's WEATHER_FEATURES — the globe shows what the model sees
         drought_days     = sum(1 for r in rows if (r["rainfall_mm"] or 0) < 2.0)
         heat_stress_days = sum(1 for r in rows if (r["temp_max"] or 0) > 35.0)

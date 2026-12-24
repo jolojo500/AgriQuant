@@ -11,10 +11,12 @@ LON = -43.9
 #Pydantic models
 #defines valid weather records
 class WeatherRecord(BaseModel):
+    # None = the source has no value for that day yet. Never fake a 0.0 here:
+    # 0mm of rain / 0 degrees are real measurements, "not published yet" is not.
     date: date
-    rainfall_mm: float
-    temp_max: float
-    temp_min: float
+    rainfall_mm: float | None
+    temp_max: float | None
+    temp_min: float | None
 
 class WeatherResponse(BaseModel):
     region: str
@@ -23,10 +25,12 @@ class WeatherResponse(BaseModel):
     records: list[WeatherRecord]
 
 class NasaRecord(BaseModel): # Highly archaic stuff, no null vlaues but -999.0 and LATE replies
+    # None = NASA hasn't published that day yet (it answers -999). The recent
+    # days of every request are always like that, solar lags the most (~a week).
     date: date
-    solar_radiation: float  # W/m² solar energy received that day (MJ/m²/day = Watts per square meter)
-    humidity: float         # %, relative humidity 
-    wind_speed: float       # m/s
+    solar_radiation: float | None  # MJ/m²/day, solar energy received that day
+    humidity: float | None         # %, relative humidity
+    wind_speed: float | None       # m/s
 
 class NasaResponse(BaseModel):
     region: str
@@ -54,7 +58,7 @@ def fetch_raw_weather(lat: float, lon: float, start_date: str = f"{START_YEAR}-0
         "timezone": "America/Sao_Paulo",
     }
 
-    response = requests.get(url, params=params)
+    response = requests.get(url, params=params, timeout=60)
     response.raise_for_status()  # proper crash if err
     return response.json()
 
@@ -64,9 +68,9 @@ def parse_weather(raw: dict, region: str) -> WeatherResponse:
     records = [
         WeatherRecord(
             date=d,
-            rainfall_mm=rain if rain is not None else 0.0, #AKA pythonic ternary, literal sentence lmao
-            temp_max=tmax if tmax is not None else 0.0,
-            temp_min=tmin if tmin is not None else 0.0,
+            rainfall_mm=rain,  # stays None when Open-Meteo has nothing yet, load.py skips those days
+            temp_max=tmax,
+            temp_min=tmin,
         ) #zip takes multiple lists and gives tuple by grouping by index. Ex: 
                 #zip(["2020-01-01", "2020-01-02"], [0.9, 5.8], [29.1, 25.2])
                 #returns: ("2020-01-01", 0.9, 29.1) puis ("2020-01-02", 5.8, 25.2)
@@ -99,9 +103,18 @@ def fetch_raw_nasa(lat: float, lon: float, start: str = f"{START_YEAR}0101", end
         "end": end,
         "format": "JSON",
     }
-    response = requests.get(url, params=params)
+    response = requests.get(url, params=params, timeout=120)
     response.raise_for_status()
     return response.json()
+
+def _nasa_value(v: float) -> float | None:
+    """
+    -999 is NASA's "no data yet". It used to be stored as 0.0, which silently
+    zeroed solar/humidity/wind for every day fetched by the daily job (it only
+    ever asks for the newest days, exactly the ones NASA hasn't published).
+    """
+    return None if v is None or v <= -990 else v
+
 
 def parse_nasa(raw: dict, region: str) -> NasaResponse:
     # NASA has diff structure from Open-Meteo
@@ -114,9 +127,9 @@ def parse_nasa(raw: dict, region: str) -> NasaResponse:
     records = [
         NasaRecord(
             date = date(int(d[:4]), int(d[4:6]), int(d[6:])), #convert format
-            solar_radiation = solar[d] if solar[d] != -999.0 else 0.0,  # -999 = null in  this api apparently
-            humidity = humidity[d] if humidity[d] != -999.0 else 0.0,
-            wind_speed = wind[d] if wind[d] != -999.0 else 0.0,
+            solar_radiation = _nasa_value(solar[d]),
+            humidity = _nasa_value(humidity[d]),
+            wind_speed = _nasa_value(wind[d]),
         )
         for d in solar.keys()
     ]

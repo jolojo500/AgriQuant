@@ -1,9 +1,20 @@
 from fastapi import APIRouter, HTTPException
 from db.queries import read_predictions
 from ml.predict import predict_next_quarter
+from etl.extract_prices import load_halal_universe
 from api.schemas import PredictionResponse, PredictionHistoryResponse, PredictionRecord, RankingsResponse, RankingRecord, ReliabilityRecord, ReliabilityResponse
 
 router = APIRouter()
+
+
+def _only_current_universe(df):
+    """
+    ml_predictions keeps the rows of tickers that left the halal universe
+    (history stays valid, /predictions/{ticker} still serves it). Leaderboards
+    are about the stocks the model covers today.
+    """
+    tickers = {s["ticker"] for s in load_halal_universe()}
+    return df[df["ticker"].isin(tickers)].copy()
 
 @router.get("/predict/{ticker}/{quarter}", response_model=PredictionResponse)
 def predict(ticker: str, quarter: str):
@@ -51,9 +62,15 @@ def get_rankings():
     Used for the 'best stocks' leaderboard (stocks with best reliability of our predicitons).
     """
     df = read_predictions()
+    if not df.empty:
+        df = _only_current_universe(df)
 
     if df.empty:
         return RankingsResponse(rankings=[])
+
+    # One leaderboard = one quarter. A ticker whose newest forecast is for an
+    # older quarter would otherwise sit in the ranking with a stale number.
+    df = df[df["quarter"] == df["quarter"].max()]
 
     # Latest = highest predicted quarter per ticker. created_at only breaks ties:
     # bulk backfills stamp every row with the same timestamp, so sorting on it
@@ -86,7 +103,9 @@ def get_reliability():
     Only counts quarters where actual_return is not null.
     """
     df = read_predictions()  # all tickers
-    df = df.dropna(subset=["actual_return"])
+    if not df.empty:
+        df = _only_current_universe(df)
+        df = df.dropna(subset=["actual_return"])
     
     if df.empty:
         return ReliabilityResponse(rankings=[])

@@ -27,6 +27,38 @@ class PriceResponse(BaseModel):
     records: list[PriceRecord]
 
 
+def _fix_known_source_glitches(ticker: str, raw):
+    """
+    Repairs price history that Yahoo itself serves wrong.
+
+    WFCF: the 1-for-4 reverse split of December 2020 is recorded twice (0.25 on
+    2020-12-01 and again on 2020-12-07) while the real one took effect on
+    2020-12-08. Auto-adjust therefore multiplies everything before Dec 1 by 16
+    instead of 4 and leaves Dec 7 unadjusted: the series reads 42.77 -> 11.37 ->
+    2.92 -> 11.68 and 2020Q4 comes out as -47% when the stock actually about
+    doubled. Guarded by the glitch's own signature, so if Yahoo ever repairs
+    its data this becomes a no-op instead of a new error.
+    """
+    if ticker != "WFCF":
+        return raw
+
+    import pandas as pd
+    close = raw["Close"]
+    d_before, d_bad, d_after = pd.Timestamp("2020-12-04"), pd.Timestamp("2020-12-07"), pd.Timestamp("2020-12-08")
+    if not all(d in close.index for d in (d_before, d_bad, d_after)):
+        return raw
+
+    one_day_hole = close[d_bad] < 0.4 * close[d_before] and close[d_bad] < 0.4 * close[d_after]
+    if not one_day_hole:
+        return raw
+
+    raw = raw.copy()
+    price_cols = [c for c in ("Open", "High", "Low", "Close") if c in raw.columns]
+    raw.loc[raw.index < pd.Timestamp("2020-12-01"), price_cols] /= 4
+    raw.loc[d_bad, price_cols] *= 4
+    return raw
+
+
 def fetch_prices(ticker: str, start: str = f"{START_YEAR}-01-01", end: str | None = None, name: str | None = None) -> PriceResponse:
     end = end or str(date.today() + timedelta(days=1))
     raw = yf.download(
@@ -38,8 +70,16 @@ def fetch_prices(ticker: str, start: str = f"{START_YEAR}-01-01", end: str | Non
         multi_level_index=False,  #dont need the complicated stuff
     )
 
+    # Yahoo regularly sends the newest day with a NaN close for a few hours
+    # after the bell (CTVA and VITL did at 9PM ET while writing this). A NaN is
+    # not valid JSON, so the upsert chunk holding it was refused as a whole and
+    # the most recent days of that ticker never reached the table.
+    raw = raw.dropna(subset=["Close"])
+
     if raw.empty:
         raise ValueError(f"No data returned for: {ticker}")
+
+    raw = _fix_known_source_glitches(ticker, raw)
 
     if name is None:
         # .info is one of Yahoo's most rate-limited calls,  pipelines pass the

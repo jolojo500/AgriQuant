@@ -60,10 +60,13 @@ def load_raw_weather(
 
     rows = []
     for w in weather.records:
+        if w.rainfall_mm is None and w.temp_max is None and w.temp_min is None:
+            continue  # Open-Meteo has nothing for that day yet, a later run picks it up
+
         date_str = str(w.date)
         n = nasa_by_date.get(date_str)  # None if nasa has no record for that day
 
-        rows.append({
+        row = {
             "region":          weather.region,
             "date":            date_str,
             "rainfall_mm":     w.rainfall_mm,
@@ -72,14 +75,27 @@ def load_raw_weather(
             "solar_radiation": n.solar_radiation if n else None,
             "humidity":        n.humidity        if n else None,
             "wind_speed":      n.wind_speed       if n else None,
-        })
+        }
+        # Only send the columns we actually have a value for. The daily job
+        # re-fetches a trailing window, so a "not published yet" None must never
+        # overwrite a value an earlier run already stored (and a missing value
+        # must stay NULL in the table, not become a fake 0).
+        rows.append({k: v for k, v in row.items() if v is not None})
 
     if not rows:
         print(f"  raw_weather [{weather.region}] : nothing to upsert")
         return
 
-    for chunk in _chunked(rows):
-        supabase.table("raw_weather").upsert(chunk, on_conflict="region,date", returning="minimal").execute()
+    # PostgREST wants every object of one request to carry the same keys,
+    # so rows are grouped by the set of columns they hold (in practice 2-3
+    # groups: complete days, days without solar, days without any NASA value).
+    groups: dict[tuple, list] = {}
+    for row in rows:
+        groups.setdefault(tuple(sorted(row)), []).append(row)
+
+    for group in groups.values():
+        for chunk in _chunked(group):
+            supabase.table("raw_weather").upsert(chunk, on_conflict="region,date", returning="minimal").execute()
     print(f"  raw_weather [{weather.region}] : {len(rows)} rows upserted")
 
 

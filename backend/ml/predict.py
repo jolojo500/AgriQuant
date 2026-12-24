@@ -42,8 +42,13 @@ def predict_next_quarter(ticker: str, quarter: str) -> dict:
     drop_cols = ["quarter", "stock_return_next_q"]
     X = df.drop(columns=[c for c in drop_cols if c in df.columns])
 
-    # Impute NaNs with 0 (same fallback as train.py)
-    X = X.fillna(0)
+    # Impute NaNs exactly like training did: with the training medians.
+    # This used to be a flat 0, which is not what the model was fit on. The
+    # yield columns are NaN for the newest ~2 years (FAO publishes late), so
+    # every live forecast was fed "0 t/ha" harvests the model had never seen.
+    # Old bundles without medians keep the previous behaviour.
+    X = X.apply(pd.to_numeric, errors="coerce").astype(float)
+    X = X.fillna(bundle.get("medians", {})).fillna(0)
 
     predicted_return = float(model.predict(X)[0])
 

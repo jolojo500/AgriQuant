@@ -286,6 +286,39 @@ def download_model(local_path: str = "ml/model.pkl") -> bool:
         print(f"  model.pkl not found in Storage: {e}")
         return False
 
+def _universe_path():
+    from pathlib import Path
+    return Path(__file__).parent.parent / "halal_universe.json"
+
+
+def download_universe() -> bool:
+    """
+    Replaces the repo's halal_universe.json with the live copy kept in Supabase
+    Storage. The weekly halal check rewrites that file on the instance disk,
+    which does not survive a restart, storage does. Falls back to the repo file.
+    """
+    try:
+        res = supabase.storage.from_("models").download("halal_universe.json")
+        if not json.loads(res).get("compliant"):
+            raise ValueError("stored universe has no compliant tickers")
+        with open(_universe_path(), "wb") as f:
+            f.write(res)
+        print("  halal_universe.json downloaded from Supabase Storage")
+        return True
+    except Exception as e:
+        print(f"  halal_universe.json not taken from Storage, using the repo copy: {e}")
+        return False
+
+
+def upload_universe() -> None:
+    """Saves the current halal_universe.json to Supabase Storage (see download_universe)."""
+    with open(_universe_path(), "rb") as f:
+        supabase.storage.from_("models").upload(
+            "halal_universe.json", f.read(), {"upsert": "true", "content-type": "application/json"}
+        )
+    print("  halal_universe.json uploaded to Supabase Storage")
+
+
 def upload_model(local_path: str = "ml/model.pkl") -> None:
     """Uploads model.pkl to Supabase Storage after retraining."""
     with open(local_path, "rb") as f:
@@ -370,7 +403,13 @@ def read_overall_direction_accuracy() -> dict: #it barely makes sense since accu
     """
     rows = _paginated_select("ml_predictions", order_col="created_at")
     df = pd.DataFrame(rows)
-    df = df.dropna(subset=["actual_return"])
+    if df.empty:
+        return {"direction_accuracy": None, "n_predictions": 0}
+
+    # Same scope as the leaderboards: the tickers the model covers today
+    with open(_universe_path()) as f:
+        universe = {s["ticker"] for s in json.load(f)["compliant"]}
+    df = df[df["ticker"].isin(universe)].dropna(subset=["actual_return"])
 
     if df.empty:
         return {"direction_accuracy": None, "n_predictions": 0}

@@ -8,6 +8,9 @@ from datetime import date
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("agriquant.scheduler")
 
+# How far back the daily job re-asks the weather sources (see run_daily_pipeline)
+WEATHER_REFRESH_DAYS = 45
+
 def _last_closed_quarter() -> str:
     """
     Returns the quarter that just closed, relative to today.
@@ -87,21 +90,32 @@ def run_daily_pipeline() -> None:
             log.error(f"[DAILY] {stock['ticker']} prices failed: {e}")
         time.sleep(2)
 
-    # --- Weather: incremental, rate limit matters here ---
+    # --- Weather: trailing window, rate limit matters here ---
+    # Not "from the last stored day": both sources publish late and revise.
+    # NASA answers -999 for the newest days (solar up to ~a week, with holes
+    # further back) and Open-Meteo's first numbers for a day are preliminary.
+    # Asking only for the newest day meant NASA columns were stored empty and
+    # never looked at again (all three were 0 from 2026-06-16 to 2026-12-24).
+    # So every run re-asks for the last WEATHER_REFRESH_DAYS days and the
+    # upsert fills in whatever got published since. Still a tiny request.
     log.info("[DAILY] Weather...")
+    end = today - timedelta(days=1)  # today isn't over, its numbers are a forecast
     for region in WEATHER_REGIONS:
         name = region["name"]
         last_date = read_last_weather_date(name)
-        start = (last_date + timedelta(days=1)) if last_date else date(START_YEAR, 1, 1)
+        if last_date:
+            start = min(last_date + timedelta(days=1), today - timedelta(days=WEATHER_REFRESH_DAYS))
+        else:
+            start = date(START_YEAR, 1, 1)
 
-        if start > today:
+        if start > end:
             continue
 
-        log.info(f"[DAILY] {name} weather: {start} → {today}")
+        log.info(f"[DAILY] {name} weather: {start} → {end}")
         try:
-            raw_weather = fetch_raw_weather(region["lat"], region["lon"], start_date=str(start), end_date=str(today))
+            raw_weather = fetch_raw_weather(region["lat"], region["lon"], start_date=str(start), end_date=str(end))
             weather = parse_weather(raw_weather, name)
-            raw_nasa = fetch_raw_nasa(region["lat"], region["lon"], start=start.strftime("%Y%m%d"), end=today.strftime("%Y%m%d"))
+            raw_nasa = fetch_raw_nasa(region["lat"], region["lon"], start=start.strftime("%Y%m%d"), end=end.strftime("%Y%m%d"))
             nasa = parse_nasa(raw_nasa, name)
             load_raw_weather(weather, nasa)
         except Exception as e:
@@ -187,7 +201,29 @@ def run_halal_check() -> None:
     build_halal_universe()  # overwrites halal_universe.json
 
     with open(universe_path) as f:
-        new_compliant = {s["ticker"] for s in json.load(f)["compliant"]}
+        new_universe = json.load(f)
+
+    # "unknown" means the page didn't answer (timeout, 429, layout change), it
+    # is not a verdict. Dropping a ticker deletes its features and retrains, so
+    # a ticker only leaves on an explicit "not Shariah-compliant".
+    unanswered = [s for s in new_universe["unknown"] if s["ticker"] in old_compliant]
+    if unanswered:
+        log.warning(f"[HALAL] No answer for {[s['ticker'] for s in unanswered]}, keeping them compliant")
+        new_universe["compliant"] += unanswered
+        new_universe["unknown"] = [s for s in new_universe["unknown"] if s["ticker"] not in old_compliant]
+        with open(universe_path, "w") as f:
+            json.dump(new_universe, f, indent=2)
+
+    new_compliant = {s["ticker"] for s in new_universe["compliant"]}
+
+    # The instance disk is wiped on every restart/deploy. Without this copy the
+    # universe fell back to the repo file each time and the next Sunday check
+    # "discovered" the same changes again, deleting features and retraining.
+    try:
+        from db.queries import upload_universe
+        upload_universe()
+    except Exception as e:
+        log.error(f"[HALAL] Could not save the universe to storage: {e}")
 
     removed = old_compliant - new_compliant
     added   = new_compliant - old_compliant

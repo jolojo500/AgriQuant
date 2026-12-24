@@ -116,6 +116,25 @@ def walk_forward_cv(
     return avg_rmse, predictions_df
 
 
+def baseline_walk_forward_rmse(y: pd.Series, quarters_col: pd.Series) -> float:
+    """
+    RMSE of the lazy forecast "0% next quarter", scored exactly like the
+    candidates: one RMSE per test quarter, then the average over those quarters.
+
+    This used to be y.std(), which is a different number on a different scale
+    (spread around the mean, pooled over every row including the quarters that
+    are never tested). Pooled is always >= fold-averaged, so the bar the models
+    had to clear was too easy: on the 2026-12 data y.std() said 13.55 while
+    predict-0 scored on the folds was 12.73, lower than the 12.86 "champion".
+    """
+    unique_quarters = sorted(quarters_col.unique())
+    errors = [
+        float(np.sqrt(np.mean(y[quarters_col == q] ** 2)))
+        for q in unique_quarters[MIN_TRAIN_QUARTERS:]
+    ]
+    return float(np.mean(errors)) if errors else float(y.std())
+
+
 def train_final_model(X: pd.DataFrame, y: pd.Series, model) -> object:
     """
     Trains the chosen model on the full dataset.
@@ -173,7 +192,7 @@ def run_training() -> None: # this is basically __main__ fro external use
 
     print(f"After prep: {X.shape[0]} rows, {X.shape[1]} features\n")
 
-    # Define the 3 candidates
+    # The candidates
     models = {
         "OLS":           LinearRegression(),
         "Lasso":         make_pipeline(StandardScaler(), Lasso(alpha=3, max_iter=20000, random_state=42)), # regularized linear, alpha from 2026-07 scan: best score among alphas that keep a real model (~6 active features of 233). Heavier shrinkage degenerates into predicting the mean. Scaling required for the penalty to be fair
@@ -205,10 +224,11 @@ def run_training() -> None: # this is basically __main__ fro external use
         "model":        final_model,
         "model_name":   best_name,
         "feature_cols": X.columns.tolist(),  # saved so predict.py uses exact same columns
+        "medians":      X.median().fillna(0).to_dict(),  # what train_final_model imputed NaNs with, predict.py must fill the same way
     }, MODEL_PATH)
     print(f"Saved to {MODEL_PATH}")
 
-    baseline_rmse = float(y.std())
+    baseline_rmse = baseline_walk_forward_rmse(y, quarters_col)
     print(f"  Baseline (predict 0%)  -> RMSE: {baseline_rmse:.4f}%")  # ASCII: Windows consoles choke on unicode arrows
 
     # Feature importance — the quant-readable part
@@ -239,67 +259,4 @@ def run_training() -> None: # this is basically __main__ fro external use
 #TODO add directionnal accuracy logging and more complexe baselines to compare to (momentum, sector average)
 
 if __name__ == "__main__":
-    print("Loading data from Supabase...")
-    df = read_ml_features()
-
-    print(f"Dataset shape: {df.shape}")
-    print(f"Tickers: {df['ticker'].unique().tolist()}")
-
-    X, y = prepare_data(df)
-    quarters_col = df.loc[y.index, "quarter"]
-
-    print(f"After prep: {X.shape[0]} rows, {X.shape[1]} features\n")
-
-    # Define the 3 candidates
-    models = {
-        "OLS":           LinearRegression(),
-        "Lasso":         make_pipeline(StandardScaler(), Lasso(alpha=3, max_iter=20000, random_state=42)), # regularized linear, alpha from 2026-07 scan: best score among alphas that keep a real model (~6 active features of 233). Heavier shrinkage degenerates into predicting the mean. Scaling required for the penalty to be fair
-        "Random Forest": RandomForestRegressor(n_estimators=300, max_depth=3, min_samples_leaf=1, max_features=0.3, n_jobs=-1, random_state=42), # 2026-07 study config: shallow+wide, was n=100 defaults. All candidates now field their study-tuned form so the bake-off is symmetric
-        "XGBoost":       XGBRegressor(n_estimators=200, max_depth=2, learning_rate=0.03, subsample=0.8, colsample_bytree=0.5, reg_lambda=1.0, random_state=42, verbosity=0), # shallow+slow config from the 2026-07 tuning study: beat the old default in 8/9 held-out quarters (old: n=100 defaults)
-        "LightGBM":      LGBMRegressor(num_leaves=7, learning_rate=0.03, n_estimators=200, min_child_samples=20, subsample=0.8, colsample_bytree=0.5, random_state=42, verbose=-1), # 2026-07 study config, was n=100 defaults (saw it from linkedin post looked sick)
-    }
-
-    # Walk-forward validation for each model
-    print("Walk-forward validation:")
-    print("-" * 50)
-    results = {}
-    for name, model in models.items():
-        rmse = walk_forward_cv(X, y, quarters_col, model, name)
-        results[name] = (rmse, model)
-
-    # Pick the best model (lowest RMSE)
-    best_name = min(results, key=lambda k: results[k][0])
-    best_rmse, best_model = results[best_name]
-    print(f"\nBest model: {best_name} (RMSE: {best_rmse:.4f}%)")
-
-    # Train final model on full dataset and save
-    print(f"\nTraining final {best_name} on full dataset...")
-    final_model = train_final_model(X, y, best_model)
-
-    joblib.dump({
-        "model":        final_model,
-        "model_name":   best_name,
-        "feature_cols": X.columns.tolist(),  # saved so predict.py uses exact same columns
-    }, MODEL_PATH)
-    print(f"Saved to {MODEL_PATH}")
-
-    baseline_rmse = float(y.std())
-    print(f"  Baseline (predict 0%)  -> RMSE: {baseline_rmse:.4f}%")  # ASCII: Windows consoles choke on unicode arrows
-
-    # Feature importance — the quant-readable part
-    feature_importance_dict = print_feature_importance(final_model, X, best_name)
-    save_training_run(
-        best_model          = best_name,
-        rmse_ols            = results["OLS"][0],
-        rmse_rf             = results["Random Forest"][0],
-        rmse_xgb            = results["XGBoost"][0],
-        rmse_lgbm           = results["LightGBM"][0],
-        rmse_lasso          = results["Lasso"][0],
-        best_rmse           = best_rmse,
-        n_features          = X.shape[1],
-        n_rows              = X.shape[0],
-        start_year          = START_YEAR,
-        train_quarters      = MIN_TRAIN_QUARTERS,
-        feature_importance  = feature_importance_dict,
-        baseline_rmse       = baseline_rmse,
-    )
+    run_training()

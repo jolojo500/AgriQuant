@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-05-04",
+  "last_verified": "2026-12-23",
   "screener": "Zoya (AAOIFI methodology)",
   "compliant": [
     {
@@ -11,8 +11,8 @@
       "name": "Corteva"
     },
     {
-      "ticker": "IPI",
-      "name": "Intrepid Potash"
+      "ticker": "ADM",
+      "name": "Archer-Daniels-Midland"
     },
     {
       "ticker": "INGR",
@@ -25,10 +25,6 @@
     {
       "ticker": "WFCF",
       "name": "Where Food Comes From"
-    },
-    {
-      "ticker": "VITL",
-      "name": "Vital Farms"
     },
     {
       "ticker": "TRMB",
@@ -61,8 +57,8 @@
       "name": "FMC Corporation"
     },
     {
-      "ticker": "ADM",
-      "name": "Archer-Daniels-Midland"
+      "ticker": "IPI",
+      "name": "Intrepid Potash"
     },
     {
       "ticker": "BG",
@@ -75,6 +71,14 @@
     {
       "ticker": "TSN",
       "name": "Tyson Foods"
+    },
+    {
+      "ticker": "SFM",
+      "name": "Sprouts Farmers Market"
+    },
+    {
+      "ticker": "VITL",
+      "name": "Vital Farms"
     },
     {
       "ticker": "TFII",
@@ -109,10 +113,6 @@
     {
       "ticker": "SAFM",
       "name": "Sanderson Farms"
-    },
-    {
-      "ticker": "SFM",
-      "name": "Sprouts Farmers Market"
     },
     {
       "ticker": "BAYRY",

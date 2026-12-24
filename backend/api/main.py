@@ -6,7 +6,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from api.routes import health, tickers, prices, weather, predictions, model
 from scheduler.schedule import run_daily_pipeline, run_halal_check, run_quarterly_pipeline
-from db.queries import download_model
+from db.queries import download_model, download_universe
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("agriquant.api")
@@ -18,6 +18,8 @@ scheduler = BackgroundScheduler(timezone="UTC")
 async def lifespan(app: FastAPI):
     # Download model if not present
     download_model()
+    # Live universe (the weekly halal check keeps it in storage, the disk is wiped on restart)
+    download_universe()
 
     # --- Startup ---
     scheduler.add_job(

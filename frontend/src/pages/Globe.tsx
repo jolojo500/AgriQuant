@@ -1,17 +1,33 @@
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import DeckGL from '@deck.gl/react'
 import { _GlobeView as GlobeView } from '@deck.gl/core'
-import { TileLayer } from '@deck.gl/geo-layers'
-import { BitmapLayer, ScatterplotLayer, LineLayer } from '@deck.gl/layers'
+import { GeoJsonLayer, SolidPolygonLayer, ScatterplotLayer, LineLayer } from '@deck.gl/layers'
 import { api } from '../api/client'
 import type { WeatherRegion } from '../types'
+
+const NAV_HEIGHT = 56 // the fixed navbar (pt-14 on <main>)
+
+// The globe is about 153px across at zoom 0 and doubles with every zoom level, whatever
+// the screen. A fixed zoom of 0.8 gave a 265px globe: right on a phone, lost in the middle
+// of a laptop screen. Open with it filling ~70% of the short side instead.
+function fitZoom() {
+  const side = Math.min(window.innerWidth, window.innerHeight - NAV_HEIGHT)
+  return Math.min(2.2, Math.max(0.6, Math.log2((side * 0.7) / 153)))
+}
 
 const INITIAL_VIEW_STATE = {
   longitude: -75,   // open on the Americas — 6 of 10 regions face-on
   latitude: 15,
-  zoom: 0.8,
 }
 
+
+// Base map colors, sitting between the theme's canvas / surface / line-strong tokens
+// so the sphere reads against the page without competing with the weather layers.
+const OCEAN:  [number, number, number] = [8, 13, 25]
+const LAND:   [number, number, number] = [18, 28, 48]
+const BORDER: [number, number, number] = [38, 56, 86]
+// One polygon covering the whole sphere = the ocean, and what hides the far side of the globe
+const WHOLE_WORLD: [number, number][][] = [[[-180, 90], [0, 90], [180, 90], [180, -90], [0, -90], [-180, -90]]]
 
 // Footprint tint: cold = cyan token (#00CFFF), hot = amber token (#FFAA33).
 // 12°C..38°C covers Saskatchewan-to-Punjab in the live data.
@@ -41,6 +57,7 @@ export default function Globe() {
   const [regions, setRegions] = useState<WeatherRegion[]>([])
   const [hovered, setHovered] = useState<WeatherRegion | null>(null)
   const [cursor, setCursor] = useState({ x: 0, y: 0 })
+  const [initialView] = useState(() => ({ ...INITIAL_VIEW_STATE, zoom: fitZoom() }))
 
   // Animation clock, one rAF loop driving every weather effect
   const [time, setTime] = useState(0)
@@ -119,20 +136,27 @@ export default function Globe() {
   }, [])
 
   const layers = [
-    // Base map
-    new TileLayer({
-      data: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-      minZoom: 0,
-      maxZoom: 19,
-      tileSize: 256,
-      renderSubLayers: (props: any) => {
-        const { boundingBox } = props.tile
-        return new BitmapLayer(props, {
-          data: undefined,
-          image: props.data,
-          bounds: [boundingBox[0][0], boundingBox[0][1], boundingBox[1][0], boundingBox[1][1]],
-        })
-      },
+    // Base map, drawn from a file shipped with the site (public/geo/world.geojson,
+    // Natural Earth 1:50m country outlines, public domain). It used to be CARTO's
+    // hosted raster tiles, which started answering every request with an
+    // "API KEY REQUIRED" image: a third party could blank the page overnight.
+    new SolidPolygonLayer({
+      id: 'ocean',
+      data: WHOLE_WORLD,
+      getPolygon: (d: [number, number][]) => d,
+      getFillColor: OCEAN,
+      pickable: false,
+    }),
+    new GeoJsonLayer({
+      id: 'land',
+      data: `${import.meta.env.BASE_URL}geo/world.geojson`,
+      filled: true,
+      stroked: true,
+      getFillColor: LAND,
+      getLineColor: BORDER,
+      lineWidthUnits: 'pixels',
+      getLineWidth: 1,
+      pickable: false,
     }),
     // Humidity haze — big, faint dome; denser air = more visible
     new ScatterplotLayer({
@@ -220,10 +244,10 @@ export default function Globe() {
   ]
 
   return (
-    <div className="w-screen h-screen relative bg-canvas">
+    <div className="w-full h-[calc(100dvh-3.5rem)] relative overflow-hidden bg-canvas">
       <DeckGL
         views={new GlobeView({ resolution: 5 })}
-        initialViewState={INITIAL_VIEW_STATE}
+        initialViewState={initialView}
         controller={true}
         layers={layers}
       />
@@ -243,10 +267,10 @@ export default function Globe() {
           <p className="font-mono text-[0.8rem] text-ink mt-0 mb-1">
             Temp   <span className="text-warn">{hovered.temp_max}°C</span>
           </p>
-          <p className="font-mono text-[0.8rem] text-ink m-0">
+          <p className="font-mono text-[0.8rem] text-ink mt-0 mb-1">
             Humidity  <span className="text-ink-muted">{hovered.humidity}%</span>
           </p>
-                    <p className="font-mono text-[0.8rem] text-ink mt-0 mb-1">
+          <p className="font-mono text-[0.8rem] text-ink mt-0 mb-1">
             Solar  <span className="text-warn">{hovered.solar_radiation} MJ/m²</span> · Wind <span className="text-cyan">{hovered.wind_speed} m/s</span>
           </p>
           <p className="font-mono text-[0.8rem] text-ink m-0">

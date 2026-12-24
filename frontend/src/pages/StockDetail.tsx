@@ -81,15 +81,20 @@ export default function StockDetail() {
   const [preds, setPreds] = useState<PredictionRecord[] | null>(null)
   const [name, setName] = useState('')
   const [notFound, setNotFound] = useState(false)
+  const [inUniverse, setInUniverse] = useState<boolean | null>(null)
   const [range, setRange] = useState<RangeKey>('3Y')
   const [view, setView] = useState<'bars' | 'lines'>('bars')
 
   useEffect(() => {
-    setPrices(null); setPreds(null); setNotFound(false)
+    setPrices(null); setPreds(null); setNotFound(false); setInUniverse(null)
     api.getPrices(T).then(d => setPrices(d.prices)).catch(() => setNotFound(true))
     api.getPredictions(T).then(d => setPreds(d.predictions)).catch(() => setPreds([]))
     api.getTickers()
-      .then(d => setName(d.tickers.find(t => t.ticker === T)?.name ?? ''))
+      .then(d => {
+        const hit = d.tickers.find(t => t.ticker === T)
+        setName(hit?.name ?? '')
+        setInUniverse(!!hit)
+      })
       .catch(() => {})
   }, [T])
 
@@ -103,7 +108,23 @@ export default function StockDetail() {
     return prices.filter(p => p.date >= c)
   }, [prices, range])
 
-  // Quarter "ghost bands": contiguous date runs per quarter; odd quarters get a faint wash
+  // X ticks sit on the first trading day of each year (each month on the 1Y view).
+  // Evenly spaced ticks formatted as a year printed the same year three or four times.
+  const xTicks = useMemo(() => {
+    const len = range === '1Y' ? 7 : 4
+    const seen = new Set<string>()
+    const ticks: string[] = []
+    for (const p of visiblePrices) {
+      const k = p.date.slice(0, len)
+      if (!seen.has(k)) { seen.add(k); ticks.push(p.date) }
+    }
+    // the first one marks where the window starts, which is rarely the start of a year or month
+    const first = ticks[0]
+    const startsClean = first && (range === '1Y' ? first.slice(8, 10) <= '05' : first.slice(5, 7) === '01')
+    return startsClean ? ticks : ticks.slice(1)
+  }, [visiblePrices, range])
+
+  // Quarter "ghost bands: contiguous date runs per quarter; odd quarters get a faint wash
   const quarterBands = useMemo(() => {
     if (!visiblePrices.length) return []
     const qOf = (d: string) => Math.floor((+d.slice(5, 7) - 1) / 3)
@@ -184,6 +205,16 @@ export default function StockDetail() {
         purification owed on non-compliant income before acting.
       </p>
 
+      {inUniverse === false && (
+        <div className="border border-warn/40 rounded-lg bg-surface/40 px-5 py-4 mt-6 max-w-[680px]">
+          <p className="font-display text-[0.82rem] text-ink-muted leading-relaxed m-0">
+            <span className="text-ink">{T} is no longer in the tracked universe.</span>{' '}
+            It dropped out at a weekly Shariah screen, so it gets no new forecasts and is left out of
+            the rankings and the accuracy figures. What is shown here is its record up to that point.
+          </p>
+        </div>
+      )}
+
       {/* Price history */}
       <section className="mt-10">
         <div className="flex items-center justify-between mb-4">
@@ -213,7 +244,7 @@ export default function StockDetail() {
             <div className="h-[300px] animate-pulse bg-surface rounded" />
           ) : (
             <ResponsiveContainer width="100%" height={300}>
-              <AreaChart data={visiblePrices} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+              <AreaChart data={visiblePrices} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
                 <defs>
                   <linearGradient id="priceFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="var(--color-accent)" stopOpacity={0.14} />
@@ -228,7 +259,8 @@ export default function StockDetail() {
                 <XAxis
                   dataKey="date" tick={AXIS_TICK} tickLine={false}
                   axisLine={{ stroke: 'var(--color-line)' }}
-                  minTickGap={60}
+                  ticks={xTicks}
+                  minTickGap={24}
                   tickFormatter={(d: string) => (range === '1Y' ? d.slice(0, 7) : d.slice(0, 4))}
                 />
                 <YAxis

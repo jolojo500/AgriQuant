@@ -40,7 +40,7 @@ export const CANDIDATES: Candidate[] = [
     caption: 'One straight-line formula through the cloud.',
     Sketch: OLSSketch,
     prose:
-      'Ordinary Least Squares is the oldest trick in prediction: fit one linear formula through the data, choosing the coefficients that minimize squared error. It has no defenses — all 233 features get a coefficient whether they deserve one or not, and with only ~320 rows to learn from, it fits the noise as eagerly as the signal. Its score (worse than predicting nothing at all) is the textbook picture of overfitting. I keep it in the race anyway: it is the classic every other candidate descends from, and its failure here is the clearest argument for regularization you could ask for.',
+      'Ordinary Least Squares is the oldest trick in prediction: fit one linear formula through the data, choosing the coefficients that minimize squared error. It has no defenses — every feature gets a coefficient whether it deserves one or not, and with only ~300 rows to learn from, it fits the noise as eagerly as the signal. Its score (worse than predicting nothing at all) is the textbook picture of overfitting. I keep it in the race anyway: it is the classic every other candidate descends from, and its failure here is the clearest argument for regularization you could ask for.',
   },
   {
     key: 'lasso',
@@ -67,7 +67,7 @@ export const CANDIDATES: Candidate[] = [
     caption: 'Many shallow trees, each seeing part of the data, averaged.',
     Sketch: RFSketch,
     prose:
-      'Random Forest builds hundreds of decision trees, each trained on a random slice of the data and only allowed to consider a random subset of features at each split. One tree alone is a noisy guesser that memorizes its slice; three hundred of them averaged together cancel each other’s mistakes out. Ours caps every tree at depth 3 — shallow on purpose, because with ~320 quarterly rows, deep trees stop learning patterns and start memorizing history. Among the candidates that put the features to work it has been the hardest to beat, because messy tabular data is where forests shine: they don’t need relationships to be linear, and they quietly ignore features that carry no signal.',
+      'Random Forest builds hundreds of decision trees, each trained on a random slice of the data and only allowed to consider a random subset of features at each split. One tree alone is a noisy guesser that memorizes its slice; three hundred of them averaged together cancel each other’s mistakes out. Ours caps every tree at depth 3 — shallow on purpose, because with ~300 quarterly rows, deep trees stop learning patterns and start memorizing history. Among the candidates that put the features to work it has been the hardest to beat, because messy tabular data is where forests shine: they don’t need relationships to be linear, and they quietly ignore features that carry no signal.',
   },
   {
     key: 'xgb',
@@ -80,7 +80,7 @@ export const CANDIDATES: Candidate[] = [
     caption: 'Trees built in sequence, each one trained on the errors of the last.',
     Sketch: XGBSketch,
     prose:
-      'Gradient boosting builds trees one after another, each new tree trained on the errors of everything before it — the ensemble literally studies its own mistakes. That focus makes boosting the dominant force in tabular machine-learning competitions, and also the easiest thing here to overfit: chase residuals on 320 rows and you end up memorizing them. This one is deliberately handbraked — trees only two levels deep, a slow learning rate, and each tree seeing half the rows and features. Tuning improved it substantially, but it still trails the forest here: not enough data for its aggression to pay off.',
+      'Gradient boosting builds trees one after another, each new tree trained on the errors of everything before it — the ensemble literally studies its own mistakes. That focus makes boosting the dominant force in tabular machine-learning competitions, and also the easiest thing here to overfit: chase residuals on 300 rows and you end up memorizing them. This one is deliberately handbraked — trees only two levels deep, a slow learning rate, and each tree seeing half the rows and features. Tuning improved it substantially, but it still trails the forest here: not enough data for its aggression to pay off.',
   },
   {
     key: 'lgbm',
@@ -93,7 +93,7 @@ export const CANDIDATES: Candidate[] = [
     caption: 'Grows leaf-by-leaf, always splitting where the error is largest.',
     Sketch: LGBMSketch,
     prose:
-      'LightGBM is gradient boosting re-engineered for speed, with one behavioral twist: instead of growing trees level by level it grows them leaf by leaf, always splitting wherever the remaining error is largest. That greed makes it phenomenally effective on large datasets — and phenomenally good at memorizing small ones, the worst possible match for ~320 rows. Capped at 7 leaves with a minimum of 20 samples in each, it stays honest but unremarkable here. It stays in the race because the dataset grows every quarter, and greedy learners age well.',
+      'LightGBM is gradient boosting re-engineered for speed, with one behavioral twist: instead of growing trees level by level it grows them leaf by leaf, always splitting wherever the remaining error is largest. That greed makes it phenomenally effective on large datasets — and phenomenally good at memorizing small ones, the worst possible match for ~300 rows. Capped at 7 leaves with a minimum of 20 samples in each, it stays honest but unremarkable here. It stays in the race because the dataset grows every quarter, and greedy learners age well.',
   },
 ]
 

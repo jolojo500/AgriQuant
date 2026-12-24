@@ -56,7 +56,7 @@ export default function Landing() {
     {
         number: '02',
         title: 'Model',
-        description: 'Walk-forward cross-validation across OLS, Random Forest and XGBoost. Each quarter trains on all prior data, no look-ahead bias. Best model is selected automatically and retrained on the full dataset.',
+        description: 'Walk-forward cross-validation across five candidates: OLS, Lasso, Random Forest, XGBoost and LightGBM. Each quarter trains on all prior data, no look-ahead bias. Best model is selected automatically and retrained on the full dataset.',
     },
     {
         number: '03',

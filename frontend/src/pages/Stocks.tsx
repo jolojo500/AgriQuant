@@ -110,25 +110,30 @@ export default function Stocks() {
   // average for all of them. Detected from the data, whichever model is in charge.
   const tied = rows.length > 1 && rows.every(r => Math.abs(r.predicted_return - rows[0].predicted_return) < 1e-6)
 
+  // Five columns on a desktop. On a phone the rank, the bars and the model name are dropped
+  // so ticker, forecast and accuracy each get room instead of printing over each other.
+  const ROW = 'grid grid-cols-[1fr_6.2rem_6.2rem] sm:grid-cols-[2.5rem_1.4fr_1.3fr_1.2fr_0.7fr] gap-3 sm:gap-4 items-center px-4 sm:px-6'
+
   const fmtPct = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`
 
-    const headerBtn = (key: SortKey, label: string) => (
+  const headerBtn = (key: SortKey, label: string, short: string) => (
     <button
       onClick={() => setSortBy(key)}
       className={`font-mono text-[0.65rem] tracking-[0.1em] uppercase text-left cursor-pointer bg-transparent p-0 transition-colors duration-200 ${
         sortBy === key ? 'text-ink' : 'text-ink-faint hover:text-ink-muted'
       }`}
     >
-      {label} <span className={sortBy === key ? 'text-accent' : ''}>{sortBy === key ? '▾' : '↕'}</span>
+      <span className="hidden sm:inline">{label}</span><span className="sm:hidden">{short}</span>{' '}
+      <span className={sortBy === key ? 'text-accent' : ''}>{sortBy === key ? '▾' : '↕'}</span>
     </button>
   )
 
 
   return (
-    <div className="mx-auto max-w-[1000px] px-8 py-12">
+    <div className="mx-auto max-w-[1000px] px-5 sm:px-8 py-12">
 
       {/* Header */}
-      <div className="flex items-baseline justify-between">
+      <div className="flex items-baseline justify-between gap-4">
         <div>
           <p className="font-mono text-[0.7rem] text-accent tracking-[0.12em] mb-2">
             Halal agricultural equities
@@ -194,23 +199,23 @@ export default function Stocks() {
 
       {/* Leaderboard */}
       <div className="border border-line rounded-lg overflow-hidden">
-        <div className="grid grid-cols-[2.5rem_1.4fr_1.3fr_1.2fr_0.7fr] gap-4 items-center px-6 py-3 border-b border-line">
-          <span className="font-mono text-[0.65rem] text-ink-faint tracking-[0.1em] uppercase">#</span>
+        <div className={`${ROW} py-3 border-b border-line`}>
+          <span className="hidden sm:block font-mono text-[0.65rem] text-ink-faint tracking-[0.1em] uppercase">#</span>
           <span className="font-mono text-[0.65rem] text-ink-faint tracking-[0.1em] uppercase">Stock</span>
             <span className="flex items-center gap-1.5">
-              {headerBtn('predicted', 'Predicted return')}
+              {headerBtn('predicted', 'Predicted return', 'Forecast')}
               <InfoTip text="The model's forecast of next quarter's price return, made from this quarter's weather, yield and price features. A forecast, not advice." />
             </span>
             <span className="flex items-center gap-1.5">
-              {headerBtn('accuracy', 'Direction accuracy')}
+              {headerBtn('accuracy', 'Direction accuracy', 'Accuracy')}
               <InfoTip text="Share of closed quarters where the model called the direction (up vs down) correctly. 50% ≈ coin flip. Per-ticker samples are small, treat gently." />
             </span>
-          <span className="font-mono text-[0.65rem] text-ink-faint tracking-[0.1em] uppercase">Model</span>
+          <span className="hidden sm:block font-mono text-[0.65rem] text-ink-faint tracking-[0.1em] uppercase">Model</span>
         </div>
 
         {loading
           ? Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="grid grid-cols-[2.5rem_1.4fr_1.3fr_1.2fr_0.7fr] gap-4 items-center px-6 py-4 border-b border-line animate-pulse">
+              <div key={i} className={`${ROW} py-4 border-b border-line animate-pulse`}>
                 {Array.from({ length: 5 }).map((_, j) => (
                   <div key={j} className="h-3 rounded bg-surface" />
                 ))}
@@ -227,9 +232,9 @@ export default function Stocks() {
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.25, delay: i * 0.03 }}
-                  className="grid grid-cols-[2.5rem_1.4fr_1.3fr_1.2fr_0.7fr] gap-4 items-center px-6 py-4 border-b border-line cursor-pointer no-underline transition-colors duration-150 hover:bg-surface"
+                  className={`${ROW} py-4 border-b border-line cursor-pointer no-underline transition-colors duration-150 hover:bg-surface`}
                 >
-                  <span className="font-mono text-[0.75rem] text-ink-faint tabular-nums">
+                  <span className="hidden sm:block font-mono text-[0.75rem] text-ink-faint tabular-nums">
                     {String(i + 1).padStart(2, '0')}
                   </span>
 
@@ -248,7 +253,7 @@ export default function Stocks() {
                     <span className={`font-mono text-[0.9rem] tabular-nums w-[4.5rem] ${pos ? 'text-accent' : 'text-danger'}`}>
                       {fmtPct(r.predicted_return)}
                     </span>
-                    <div className="relative h-1.5 flex-1 max-w-[120px] bg-line/40 rounded-full">
+                    <div className="hidden sm:block relative h-1.5 flex-1 max-w-[120px] bg-line/40 rounded-full">
                       <div className="absolute left-1/2 top-0 bottom-0 w-px bg-line-strong" />
                       <div
                         className={`absolute top-0 bottom-0 ${pos ? 'left-1/2 rounded-r-full bg-accent' : 'right-1/2 rounded-l-full bg-danger'}`}
@@ -262,7 +267,7 @@ export default function Stocks() {
                     <span className={`font-mono text-[0.9rem] tabular-nums w-[2.6rem] ${acc.text}`}>
                       {r.direction_accuracy != null ? `${(r.direction_accuracy * 100).toFixed(0)}%` : '—'}
                     </span>
-                    <div className={`h-1.5 flex-1 max-w-[90px] rounded-full ${acc.track}`}>
+                    <div className={`hidden sm:block h-1.5 flex-1 max-w-[90px] rounded-full ${acc.track}`}>
                       <div
                         className={`h-full rounded-full ${acc.fill}`}
                         style={{ width: `${(r.direction_accuracy ?? 0) * 100}%` }}
@@ -273,7 +278,7 @@ export default function Stocks() {
                     </span>
                   </div>
 
-                  <span className="font-mono text-[0.7rem] text-ink-faint truncate">{r.model_version}</span>
+                  <span className="hidden sm:block font-mono text-[0.7rem] text-ink-faint truncate">{r.model_version}</span>
                 </MotionRow>
               )
             })}

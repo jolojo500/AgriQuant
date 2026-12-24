@@ -4,9 +4,10 @@ import StatTile from '../components/StatTile'
 import { CANDIDATE_COLORS } from '../components/ModelSketches'
 import type { ModelAccuracyResponse, TrainingRun } from '../types'
 import {
-  CANDIDATES, FALLBACK_HISTORY, FALLBACK_LATEST, classify, nextQuarterStart, pp,
+  CANDIDATES, FALLBACK_HISTORY, FALLBACK_LATEST, classify, nextQuarterStart, pp, runVerdict,
   type Anatomy, type CandidateKey, type HistoryRun,
 } from './model/content'
+import { RunVerdict } from './model/verdict'
 import { BakeOffChart, RaceChart, type BakeRow, type RaceRow } from './model/charts'
 import { CandidatesTab, FeaturesTab, MethodTab } from './model/tabs'
 
@@ -91,6 +92,9 @@ export default function Model() {
       .map(([k, v]) => ({ name: k.replace(/_/g, ' '), value: v }))
   }, [latest])
 
+  // Plain-language reading of the run: abstains / behind / ahead of predict-0
+  const verdict = useMemo(() => (latest ? runVerdict(latest) : null), [latest])
+
   const champion = latest ? CANDIDATES.find(c => c.name === latest.best_model) : undefined
   const rankOf = (key: CandidateKey) => {
     const i = bake.findIndex(b => b.key === key)
@@ -141,7 +145,9 @@ export default function Model() {
           label="Champion"
           value={latest.best_model}
           valueClass="text-accent"
-          sub={champion ? champion.config : `won run #${latest.id}`}
+          sub={champion?.sparse && verdict?.activeFeatures != null
+            ? `${verdict.activeFeatures} of ${latest.n_features} features active`
+            : champion ? champion.config : `won run #${latest.id}`}
         />
         <StatTile
           label="RMSE"
@@ -174,6 +180,9 @@ export default function Model() {
         />
       </section>
 
+      {/* ---------- what this run says, in words ---------- */}
+      {verdict && !offline && <RunVerdict latest={latest} verdict={verdict} />}
+
       {/* ---------- dashboard row: bake-off + race ---------- */}
       <section className="grid md:grid-cols-2 gap-6">
         <div>
@@ -189,6 +198,7 @@ export default function Model() {
           <p className="font-display text-[0.78rem] text-ink-muted leading-relaxed mt-0 mb-3">
             Every candidate's RMSE across training runs. Lines start when a candidate joined the
             race — LightGBM at run #5, Lasso at run #9, the same run the tuning study landed.
+            The baseline steps down at run #16, when it started being scored like the candidates.
           </p>
           <RaceChart race={race} />
         </div>
@@ -209,11 +219,11 @@ export default function Model() {
         ))}
       </div>
 
-      {tab === 'candidates' && <CandidatesTab latest={latest} nCandidates={bake.length} rankOf={rankOf} />}
+      {tab === 'candidates' && <CandidatesTab latest={latest} nCandidates={bake.length} rankOf={rankOf} verdict={verdict} />}
       {tab === 'features' && (
-        <FeaturesTab latest={latest} anatomy={anatomy} top15={top15} nTickers={nTickers} quartersEach={quartersEach} />
+        <FeaturesTab latest={latest} anatomy={anatomy} top15={top15} nTickers={nTickers} quartersEach={quartersEach} champion={champion} />
       )}
-      {tab === 'method' && <MethodTab />}
+      {tab === 'method' && <MethodTab verdict={offline ? null : verdict} />}
     </div>
   )
 }

@@ -10,6 +10,7 @@ export default function Landing() {
     const [tickerCount, setTickerCount] = useState<number>(0)
     const [regionCount, setRegionCount] = useState<number>(0)
     const [latestModel, setLatestModel] = useState<string>('—')
+    const [featureCount, setFeatureCount] = useState<number | null>(null)
 
 
     useEffect(() => {
@@ -32,7 +33,7 @@ export default function Landing() {
             .catch(() => setRegionCount(10))
 
         api.getLatestModel()
-            .then(data => setLatestModel(data.best_model))
+            .then(data => { setLatestModel(data.best_model); setFeatureCount(data.n_features) })
             .catch(() => setLatestModel('Random Forest'))
 
     }, [])
@@ -42,7 +43,7 @@ export default function Landing() {
     const stats = [
         { label: 'Halal stocks tracked', value: tickerCount || '—', mono: false },
         { label: 'Weather regions',      value: regionCount || '—', mono: false },
-        { label: 'Model features',       value: '233',              mono: true  }, //should change with quarterly retrain as data selected remains same. CHANGE IF I remove columns because like model perf
+        { label: 'Model features',       value: featureCount ?? '233', mono: true  }, // live from the latest training run, 233 only as the offline fallback
         { label: 'Current model',        value: latestModel, mono: true },
     ]
 
@@ -63,6 +64,9 @@ export default function Landing() {
         description: 'Quarterly return forecasts for each halal stock. Predictions are stored alongside actual returns as quarters close, building a live track record of directional accuracy over time.',
     },
     ]
+
+    // Same forecast on every row = the champion kept no feature (explained on the Model page)
+    const tied = topStocks.length > 1 && topStocks.every(r => Math.abs(r.predicted_return - topStocks[0].predicted_return) < 1e-6)
 
     return (
         <div className="min-h-screen px-8 py-16 max-w-[1100px] mx-auto">
@@ -138,7 +142,7 @@ export default function Landing() {
         <section className="mb-24">
         <div className="flex justify-between items-baseline mb-6">
             <p className="font-mono text-[0.7rem] text-accent tracking-[0.12em] m-0">
-            Top predictions this quarter
+            {tied ? 'Predictions this quarter' : 'Top predictions this quarter'}
             </p>
             <button onClick={() => navigate('/stocks')} className="font-mono text-[0.7rem] text-ink-muted bg-transparent cursor-pointer tracking-[0.08em]">
             View all →
@@ -182,6 +186,15 @@ export default function Landing() {
                 ))
             }
         </div>
+        {tied && (
+            <p className="font-display text-[0.78rem] text-ink-muted leading-relaxed mt-3 mb-0 max-w-[680px]">
+            All stocks share one forecast this quarter: the current champion kept none of its
+            features and predicts the average for every stock.{' '}
+            <button onClick={() => navigate('/model')} className="font-display text-[0.78rem] text-accent bg-transparent cursor-pointer p-0 border-0">
+                Why the model abstains →
+            </button>
+            </p>
+        )}
         </section>
 
 

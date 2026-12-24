@@ -2,13 +2,14 @@
 // of data arrives via props, computed once in Model.tsx.
 import type { TrainingRun } from '../../types'
 import { CANDIDATE_COLORS, WalkForwardSketch } from '../../components/ModelSketches'
-import { CANDIDATES, GROUP_META, NOTES, pp, type Anatomy, type CandidateKey } from './content'
+import { CANDIDATES, GROUP_META, NOTES, pp, type Anatomy, type Candidate, type CandidateKey, type Verdict } from './content'
 import { ImportanceChart } from './charts'
 
-export function CandidatesTab({ latest, nCandidates, rankOf }: {
+export function CandidatesTab({ latest, nCandidates, rankOf, verdict }: {
   latest: TrainingRun
   nCandidates: number
   rankOf: (key: CandidateKey) => number | null
+  verdict: Verdict | null
 }) {
   return (
     <section className="flex flex-col gap-5">
@@ -44,6 +45,17 @@ export function CandidatesTab({ latest, nCandidates, rankOf }: {
                   <span className={isChamp ? 'text-accent' : 'text-ink'}>{pp(rmse)}</span>
                   {rank != null && <span className="text-ink-faint"> · #{rank} of {nCandidates}</span>}
                 </p>
+                {/* Only the champion's importances are stored, so only it can report this */}
+                {isChamp && c.sparse && verdict?.activeFeatures != null && (
+                  <p className="m-0">
+                    <span className="text-ink-faint">THIS RUN&nbsp;&nbsp;&nbsp;</span>
+                    <span className="text-ink-muted">
+                      {verdict.activeFeatures === 0
+                        ? `all ${latest.n_features} features turned off, predicts the average`
+                        : `${verdict.activeFeatures} of ${latest.n_features} features kept`}
+                    </span>
+                  </p>
+                )}
               </div>
             </div>
             <div className="flex flex-col justify-center">
@@ -57,20 +69,33 @@ export function CandidatesTab({ latest, nCandidates, rankOf }: {
   )
 }
 
-export function FeaturesTab({ latest, anatomy, top15, nTickers, quartersEach }: {
+export function FeaturesTab({ latest, anatomy, top15, nTickers, quartersEach, champion }: {
   latest: TrainingRun
   anatomy: Anatomy | null
   top15: { name: string; value: number }[]
   nTickers: number | null
   quartersEach: number | null
+  champion: Candidate | undefined
 }) {
+  // No importance at all = the champion kept no feature (see the verdict at the top of the page)
+  const noImportance = anatomy != null && anatomy.groups.weather.mass + anatomy.groups.yields.mass
+    + anatomy.groups.market.mass + anatomy.groups.ticker.mass === 0
+  const share = (keys: ('weather' | 'yields' | 'market' | 'ticker')[], by: 'n' | 'mass') =>
+    anatomy
+      ? Math.round((keys.reduce((s, k) => s + anatomy.groups[k][by], 0) / (by === 'n' ? anatomy.total : anatomy.totalMass)) * 100)
+      : 0
+  const linear = champion?.family.includes('linear') ?? false
+  // Real identity columns of this run, so the example never names a stock that left the universe
+  const idCols = Object.keys(latest.feature_importance ?? {}).filter(k => k.startsWith('ticker_')).sort().slice(0, 2)
+  const idExample = idCols.length === 2 ? `${idCols[0]}, ${idCols[1]}` : 'ticker_CALM, ticker_LNN'
   return (
     <section className="flex flex-col gap-8">
       <p className="font-display text-[0.85rem] text-ink-muted leading-relaxed m-0 max-w-[720px]">
         The model sees each stock-quarter as a row of {latest.n_features} numbers. Most describe
         the physical world: a full quarter of weather over ten growing regions from Iowa to
-        Punjab, and how each country's crops yielded. The rest describe the market — and, as the
-        importance chart admits, the market part does the heavy lifting.
+        Punjab, and how each country's crops yielded. The rest describe the market: price
+        level, volume and last quarter's return. How much of all that the champion actually
+        uses changes from run to run, and the charts below show it for the latest one.
       </p>
 
       <div className="grid md:grid-cols-2 gap-5">
@@ -91,9 +116,9 @@ export function FeaturesTab({ latest, anatomy, top15, nTickers, quartersEach }: 
           <p className="font-display text-[0.82rem] text-ink-muted leading-relaxed m-0">
             Rather than training {nTickers ?? 'several'} fragile models{quartersEach != null ? ` on ~${quartersEach} quarters each` : ''}, the
             system trains one model on all {latest.n_rows} rows and adds one 0/1 identity column
-            per stock — ticker_VITL, ticker_CALM, and so on — so it can tell stocks apart. The
+            per stock — {idExample}, and so on — so it can tell stocks apart. The
             shared model learns weather-to-market relationships from everyone's history at once,
-            while the identity columns let the trees carve out per-stock behavior where a stock
+            while the identity columns let it carve out per-stock behavior where a stock
             genuinely moves differently. Small datasets force this trade, and it's a good one.
           </p>
         </div>
@@ -106,7 +131,7 @@ export function FeaturesTab({ latest, anatomy, top15, nTickers, quartersEach }: 
             {([
               ['By count', (g: { n: number; mass: number }) => g.n / anatomy.total, (g: { n: number }) => `${g.n}`],
               ['By importance to the champion', (g: { n: number; mass: number }) => g.mass / anatomy.totalMass, (g: { mass: number }) => `${((g.mass / anatomy.totalMass) * 100).toFixed(0)}%`],
-            ] as const).map(([label, frac, fmt]) => (
+            ] as const).filter(([label]) => !(noImportance && label !== 'By count')).map(([label, frac, fmt]) => (
               <div key={label}>
                 <p className="font-mono text-[0.65rem] text-ink-muted uppercase tracking-[0.1em] mt-0 mb-2">{label}</p>
                 <div className="flex h-3 rounded overflow-hidden">
@@ -125,9 +150,9 @@ export function FeaturesTab({ latest, anatomy, top15, nTickers, quartersEach }: 
               </div>
             ))}
             <p className="font-display text-[0.78rem] text-ink-muted leading-relaxed m-0">
-              The two bars disagree, and that disagreement is the honest headline: weather and
-              yield features dominate by count, but the champion pays most of its attention to a
-              handful of market features. Weather refines the forecast; it doesn't drive it.
+              {noImportance
+                ? `There is no importance bar for this run: ${latest.best_model} turned every one of these features off, so none of them carries any weight in the current forecasts. It can happen, and the verdict at the top of the page explains what it means.`
+                : `Weather and yields are ${share(['weather', 'yields'], 'n')}% of the columns and carry ${share(['weather', 'yields'], 'mass')}% of the importance in ${latest.best_model}; market history and stock identity carry the other ${share(['market', 'ticker'], 'mass')}%. When the two bars disagree, the second one is the champion's own opinion of where the usable signal is.`}
             </p>
           </div>
         </div>
@@ -137,12 +162,14 @@ export function FeaturesTab({ latest, anatomy, top15, nTickers, quartersEach }: 
         </p>
       )}
 
-      {top15.length > 0 && (
+      {top15.length > 0 && !noImportance && (
         <div>
           <p className="font-mono text-[0.7rem] text-accent tracking-[0.12em] m-0 mb-2">What the champion actually looks at</p>
           <p className="font-display text-[0.78rem] text-ink-muted leading-relaxed mt-0 mb-3 max-w-[720px]">
-            Top 15 of {latest.n_features} features by importance — the share of the forest's
-            decisions each one participates in. "Important" means used by the trees, not causal.
+            Top 15 of {latest.n_features} features by importance — {linear
+              ? 'the size of the coefficient each one kept after standardizing.'
+              : 'the share of the trees\' decisions each one participates in.'} "Important" means
+            used by the model, not causal.
           </p>
           <ImportanceChart data={top15} />
         </div>
@@ -151,7 +178,13 @@ export function FeaturesTab({ latest, anatomy, top15, nTickers, quartersEach }: 
   )
 }
 
-export function MethodTab() {
+export function MethodTab({ verdict }: { verdict: Verdict | null }) {
+  // The closing line of the hypothesis follows the latest run instead of a fixed claim
+  const outcome = !verdict || (verdict.kind !== 'abstains' && verdict.gap == null)
+    ? 'The notes below spell out how much the evidence can carry.'
+    : verdict.kind === 'ahead'
+      ? `On the latest run the champion finishes ${Math.abs(verdict.gap ?? 0).toFixed(2)}pp ahead of that do-nothing model, and the notes below spell out how much weight a lead of that size can carry.`
+      : 'On the latest run nothing separates from that do-nothing model, and the notes below spell out why, and what would have to change.'
   return (
     <section className="flex flex-col gap-8">
 
@@ -164,8 +197,7 @@ export function MethodTab() {
           whether it explains <em>anything at all</em> beyond what price history already says.
           Everything on this page is a controlled experiment against that doubt, which is why
           every score is measured against a model that predicts nothing. Beat it convincingly
-          and there is signal. The verdict so far: a modest, regime-dependent edge — the notes
-          below spell out exactly how modest, and where it comes from.
+          and there is signal. {outcome}
         </p>
       </div>
 

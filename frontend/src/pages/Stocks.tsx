@@ -106,6 +106,10 @@ export default function Stocks() {
     ? rows.reduce((s, r) => s + r.predicted_return, 0) / rows.length
     : 0
 
+  // Every stock on the same forecast = the champion kept no feature and predicts the
+  // average for all of them. Detected from the data, whichever model is in charge.
+  const tied = rows.length > 1 && rows.every(r => Math.abs(r.predicted_return - rows[0].predicted_return) < 1e-6)
+
   const fmtPct = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`
 
     const headerBtn = (key: SortKey, label: string) => (
@@ -149,13 +153,25 @@ export default function Stocks() {
         any purification owed on non-compliant income before acting.
       </p>
 
+      {tied && (
+        <div className="border border-warn/40 rounded-lg bg-surface/40 px-5 py-4 mt-6 max-w-[680px]">
+          <p className="font-display text-[0.82rem] text-ink-muted leading-relaxed m-0">
+            <span className="text-ink">Every stock shows the same forecast this quarter, and that is not a display bug.</span>{' '}
+            The model that won the latest bake-off kept none of its features and predicts the
+            long-run average return for all of them, so there is no ranking to read from the
+            forecast column right now. It can change at the next retrain.{' '}
+            <Link to="/model" className="text-accent no-underline">Why the model abstains →</Link>
+          </p>
+        </div>
+      )}
+
 
       {/* KPI strip */}
       <section className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-px bg-line border border-line rounded-lg overflow-hidden mt-8 mb-10">
         <StatTile
           label="Top pick"
-          value={topPick ? topPick.ticker : '—'}
-          sub={topPick ? `${fmtPct(topPick.predicted_return)} predicted` : undefined}
+          value={tied ? 'None' : topPick ? topPick.ticker : '—'}
+          sub={tied ? 'all forecasts identical' : topPick ? `${fmtPct(topPick.predicted_return)} predicted` : undefined}
         />
         <StatTile
           label="Avg predicted return"

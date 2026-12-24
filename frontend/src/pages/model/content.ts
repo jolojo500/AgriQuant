@@ -21,6 +21,7 @@ export type Candidate = {
   family: string
   rmseKey: 'rmse_ols' | 'rmse_lasso' | 'rmse_rf' | 'rmse_xgb' | 'rmse_lgbm'
   config: string
+  sparse?: boolean  // can switch features off entirely (worth reporting how many it kept)
   winsWhen: string
   caption: string
   Sketch: () => JSX.Element
@@ -48,11 +49,12 @@ export const CANDIDATES: Candidate[] = [
     family: 'regularized linear',
     rmseKey: 'rmse_lasso',
     config: 'α = 3 · standardized features',
+    sparse: true,
     winsWhen: 'many candidate features but few real signals',
-    caption: 'Every coefficient is taxed — of 233, about 6 survive.',
+    caption: 'Every coefficient is taxed, only what earns its keep survives.',
     Sketch: LassoSketch,
     prose:
-      'Lasso is OLS with a tax: every non-zero coefficient costs the model, so a feature only survives if it earns more accuracy than the penalty it pays. On this dataset at α = 3 it zeroes out roughly 227 of the 233 features and keeps about six — a brutally honest opinion on how much true signal exists. That tiny surviving formula nearly won the whole bake-off, a reminder that on small noisy datasets, simple and disciplined is hard to beat. Push the tax higher and it zeroes everything, degenerating into a model that just predicts the average — the reason α was chosen as the strongest setting that still keeps a real model (full story in The method).',
+      'Lasso is OLS with a tax: every non-zero coefficient costs the model, so a feature only survives if it earns more accuracy than the penalty it pays. How many survive is the model’s own opinion on how much true signal exists, and that opinion moves with the data. On the eight-stock universe of mid-2026, α = 3 kept about six features out of 233. It can also happen that every feature gets turned off: then nothing is left but the intercept, and Lasso predicts the average past return for every stock. That is a legitimate answer rather than a malfunction, it is the model saying that nothing in the data pays for itself on unseen quarters. When Lasso wins the bake-off in that state the champion is effectively an abstention, and the verdict at the top of this page says so (full story in The method).',
   },
   {
     key: 'rf',
@@ -65,7 +67,7 @@ export const CANDIDATES: Candidate[] = [
     caption: 'Many shallow trees, each seeing part of the data, averaged.',
     Sketch: RFSketch,
     prose:
-      'Random Forest builds hundreds of decision trees, each trained on a random slice of the data and only allowed to consider a random subset of features at each split. One tree alone is a noisy guesser that memorizes its slice; three hundred of them averaged together cancel each other’s mistakes out. Ours caps every tree at depth 3 — shallow on purpose, because with ~320 quarterly rows, deep trees stop learning patterns and start memorizing history. It keeps winning the bake-off because messy tabular data is where forests shine: they don’t need relationships to be linear, and they quietly ignore features that carry no signal.',
+      'Random Forest builds hundreds of decision trees, each trained on a random slice of the data and only allowed to consider a random subset of features at each split. One tree alone is a noisy guesser that memorizes its slice; three hundred of them averaged together cancel each other’s mistakes out. Ours caps every tree at depth 3 — shallow on purpose, because with ~320 quarterly rows, deep trees stop learning patterns and start memorizing history. Among the candidates that put the features to work it has been the hardest to beat, because messy tabular data is where forests shine: they don’t need relationships to be linear, and they quietly ignore features that carry no signal.',
   },
   {
     key: 'xgb',
@@ -99,19 +101,19 @@ export const CANDIDATES: Candidate[] = [
 export const NOTES: { title: string; body: string }[] = [
   {
     title: 'The predict-0 baseline',
-    body: 'The dumbest possible forecaster predicts 0% for every stock, every quarter. Its RMSE equals the natural volatility of the target (~22.5pp here), and it is the bar every candidate must clear: score above it and your model is actively worse than saying nothing — which is exactly where OLS lands. The champion beats it by about 3.5pp, and that gap, not the raw score, is the evidence of signal.',
+    body: 'The dumbest possible forecaster predicts 0% for every stock, every quarter. It is scored exactly like the candidates, one RMSE per out-of-sample quarter and then the average, and it is the bar every candidate has to clear: score above it and the model is worse than saying nothing, which is where OLS lands every time. For months this page drew that bar in the wrong place. I had used the plain standard deviation of returns as the baseline, a number pooled over the whole dataset that sits several points higher than predict-0 scored on the folds, and against it Random Forest looked like it had a 3.5pp edge. Scored like for like that edge disappears, on the July 2026 data as much as on later runs. In the race chart the baseline steps down at run #16: before it, the bar is the old, too generous one.',
   },
   {
     title: 'Why the forecasts look conservative',
     body: 'The model predicts around ±5% while real quarters have swung as far as +97.8%. That is not timidity, it is arithmetic: RMSE punishes errors quadratically, so a bold call that is wrong costs far more than a shy call that is wrong. Any error-minimizing learner therefore shrinks its predictions toward the average — regression to the mean, working as intended. A model making dramatic calls on data this noisy would be the one to worry about.',
   },
   {
-    title: 'How Lasso’s α was chosen',
-    body: 'The regularization strength was scanned across a range: too low and Lasso is just OLS with extra steps; at α = 5 it zeroes every one of the 233 coefficients and degenerates into predicting the training mean — a model that technically scores fine and says absolutely nothing. α = 3 was the strongest tax under which a real model survives, keeping about six features. Regularization is a dial between overfitting and abstaining, and the right setting is an empirical question, not a default.',
+    title: 'How Lasso’s α was chosen, and why it is allowed to abstain',
+    body: 'The regularization strength was scanned in July 2026 on a universe of eight stocks: too low and Lasso is just OLS with extra steps, at α = 5 it zeroed every coefficient and fell back to predicting the training mean. α = 3 was the strongest tax under which a real model survived, with about six features. The setting has not moved since, but the data has: the weekly Shariah screen changes which stocks are in the universe, and on a calmer set of stocks the same α = 3 can turn every feature off. I leave it that way on purpose. Lowering α until some features come back would be tuning the model to look busy, and when I tried, more active features meant a worse out-of-sample score, never a better one. Regularization is a dial between overfitting and abstaining, and a champion that abstains is the bake-off reporting that it found nothing worth betting on that quarter.',
   },
   {
-    title: 'Regime dependence — the honest asterisk',
-    body: 'Restrict scoring to the calm quarters of 2024 onward and predict-0 (18.3pp) beats every trained model. The champion’s entire edge was earned in the volatile 2022–2023 stretch, when returns were extreme and weather-linked disruptions mattered most. So the honest claim is narrow: this system finds signal in turbulent regimes and roughly ties a zero-forecast in quiet ones. With only ~29 test quarters, that is as much as the data can prove either way.',
+    title: 'Why there is so little to find',
+    body: 'The dataset has a few hundred rows, but far fewer independent observations than that. Weather and crop yields are the same for every stock in a given quarter, so for roughly 220 of the features the model does not see hundreds of examples, it sees one per quarter: under fifty in total, against more columns than that. Meanwhile a typical quarterly return in this universe moves by more than ten percentage points for reasons that have nothing to do with rain. A real weather effect of one or two points could exist and still be invisible at this sample size. In December 2026 I tested whether better tuning rescues it (dozens of hyperparameter settings, weather expressed as seasonal anomalies, the US corn belt alone, returns measured relative to the group) and nothing separated from predict-0. More quarters, or a more direct link such as crop futures prices, is what could change the verdict, not a cleverer model.',
   },
   {
     title: 'The +97.8% that sat on the wrong quarter',
@@ -140,6 +142,37 @@ export const FALLBACK_HISTORY: HistoryRun[] = [
   { id: 8, best_model: 'Random Forest', rmse_ols: 31.6082, rmse_lasso: null, rmse_rf: 19.707, rmse_xgb: 23.3677, rmse_lgbm: 22.6649, best_rmse: 19.707, baseline_rmse: 22.492, n_features: 233, n_rows: 321, start_year: 2015, train_quarters: 16, created_at: '2026-07-21' },
   FALLBACK_LATEST,
 ]
+
+/* ---------------- what the latest run says ----------------
+   Everything is derived from the run itself, so the page stays right whichever
+   candidate wins and whether or not it kept any features. */
+export type Verdict = {
+  kind: 'abstains' | 'behind' | 'ahead'
+  activeFeatures: number | null  // non-zero importances; null when the API sent none
+  gap: number | null             // champion RMSE minus predict-0 (negative = better)
+  nBeating: number               // candidates scoring under predict-0
+  othersBeating: number          // same, champion excluded
+  nCandidates: number
+}
+
+export function runVerdict(latest: TrainingRun): Verdict {
+  const values = latest.feature_importance ? Object.values(latest.feature_importance) : []
+  const activeFeatures = values.length ? values.filter(v => v !== 0).length : null
+  const base = latest.baseline_rmse
+  const scored = CANDIDATES
+    .map(c => ({ name: c.name, rmse: latest[c.rmseKey] }))
+    .filter((c): c is { name: string; rmse: number } => c.rmse != null)
+  const beating = base != null ? scored.filter(c => c.rmse < base) : []
+  const gap = base != null ? latest.best_rmse - base : null
+  return {
+    kind: activeFeatures === 0 ? 'abstains' : gap != null && gap < 0 ? 'ahead' : 'behind',
+    activeFeatures,
+    gap,
+    nBeating: beating.length,
+    othersBeating: beating.filter(c => c.name !== latest.best_model).length,
+    nCandidates: scored.length,
+  }
+}
 
 /* ---------------- helpers ---------------- */
 export const pp = (v: number | null | undefined) => (v != null ? `${v.toFixed(2)}pp` : '—')
